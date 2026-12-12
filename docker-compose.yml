@@ -1,0 +1,18 @@
+services:
+  redline:
+    image: ghcr.io/bferd/redline:latest
+    container_name: redline
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    devices:
+      - /dev/dri:/dev/dri          # Intel or AMD GPU for hardware encoding
+    group_add:
+      - "${RENDER_GID:-992}"       # group id of "render" on the host: getent group render | cut -d: -f3
+    environment:
+      - TZ=Etc/UTC                 # your time zone, for quiet hours and clock times
+      # - REDLINE_ALLOWED_CLIENTS=192.168.0.0/24   # only these networks may open the page (blank allows all)
+      # - REDLINE_PORT=8080
+    volumes:
+      - ./config:/config           # settings, queue, logs and the library cache
+      - /path/to/your/movies:/media  # the folder Redline reads from and writes to

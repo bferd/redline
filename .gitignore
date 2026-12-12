@@ -1,0 +1,11 @@
+# runtime data and local settings (these can hold keys and notification URLs)
+config/
+settings.json
+state/
+queue/
+logs/
+*.redline-partial
+# patch backups and caches
+*.b[0-9][0-9]
+__pycache__/
+*.pyc
