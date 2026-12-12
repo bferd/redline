@@ -1472,6 +1472,8 @@ def subs_disc_audio(tid, t, wav):
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait()
+                if subs_skipped(tid):
+                    raise SubsSkip()
                 raise ValueError('Stopped before the timing check finished.')
             m = re.findall(r'out_time_(?:us|ms)=(\d+)', tail(prog, 4096))
             if m and dur:
@@ -1486,6 +1488,13 @@ def subs_disc_audio(tid, t, wav):
     finally:
         remove(prog)
         remove(errf)
+
+class SubsSkip(Exception):  # redline-fix31
+    pass
+
+def subs_skipped(tid):
+    with SUBS_LOCK:
+        return bool(SUBS.get(tid, {}).get('skip'))
 
 def subs_worker(tid, s):
     d = subs_dir(tid)
@@ -1530,6 +1539,10 @@ def subs_worker(tid, s):
                     p.wait()
                 if wav:
                     remove(wav)
+                if subs_skipped(tid):
+                    remove(synced)
+                    subs_set(tid, state='done', phase='', check='skipped')
+                    return
                 subs_set(tid, state='failed', phase='', error='Stopped before the timing check finished.')
                 return
             m = re.findall(r'([\d.]+)/([\d.]+) \[', tail(log, 4096))
@@ -1550,10 +1563,25 @@ def subs_worker(tid, s):
         low = re.search(r'low-quality alignment \(([^)]*)\)', text)
         subs_set(tid, state='done', phase='', check='unsure' if low else 'ok', offset=num('offset seconds'),
                  scale=num('framerate scale factor'), score=num('score'), note=low.group(1) if low else '')
+    except SubsSkip:
+        if wav:
+            remove(wav)
+        remove(synced)
+        subs_set(tid, state='done', phase='', check='skipped')
     except Exception as e:
         if wav:
             remove(wav)
         subs_set(tid, state='failed', phase='', error=str(e))
+
+def subs_skip(tid):
+    # stops the timing check but keeps the downloaded subtitle with its original timing
+    subs_dir(tid)
+    with SUBS_LOCK:
+        t = SUBS.get(tid)
+        if t and t.get('state') == 'running':
+            t['skip'] = True
+            t['stop'] = True
+    return {'ok': True}
 
 def subs_stop(tid):
     subs_dir(tid)
@@ -2528,6 +2556,7 @@ class H(BaseHTTPRequestHandler):
                 '/subs_get': lambda: subs_get(r),
                 '/subs_save': lambda: subs_save(r),
                 '/subs_stop': lambda: subs_stop(r.get('id', '')),
+                '/subs_skip': lambda: subs_skip(r.get('id', '')),
             }
             if u.path not in routes:
                 self.send(404, {'error': 'not found'})

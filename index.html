@@ -921,6 +921,7 @@ async function xsGet(i){const x=XRES[i];xsStopA();
  try{const r=await api('subs_get',{path:xsSrc(),title:xsD()?DTT:undefined,file_id:x.file_id,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release||x.title,audio:xsAudio()});XT=r.id;XCUE={};XFT=0;XSP=1;xsPoll();$('xsTask').scrollIntoView({block:'nearest'});}
  catch(e){$('xsMsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function xsStop(){try{await api('subs_stop',{id:XT});}catch(e){}}
+async function xsSkip(){/*redline-fix31*/try{await api('subs_skip',{id:XT});}catch(e){}}
 async function xsPoll(){clearTimeout(XTt);if(!XT||!$('xsTask'))return;let t;
  try{t=await api('subs_task?id='+encodeURIComponent(XT));}catch(e){$('xsTask').hidden=false;$('xsTask').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
  if(!$('xsTask')||t.id!==XT)return;xsShow(t);if(t.state=='running')XTt=setTimeout(xsPoll,1500);}
@@ -930,12 +931,13 @@ function xsShow(t){const el=$('xsTask');el.hidden=false;
  const head=`<div class="v">${esc(xsName(t))}</div><div class="muted">${esc(t.release)}</div>`;
  if(t.state=='running'){const run=$('xsRun');
   const body=t.phase=='downloading'?'Downloading from OpenSubtitles...':t.phase=='extracting'?'Reading the film\'s audio from the disc. This reads the whole title, so it can take several minutes.':'Checking the timing against the film\'s audio. This reads the whole film, so a large file over the network can take several minutes.';
-  if(run){$('xsRunT').textContent=body;const b=$('xsRunB');if(b){b.parentNode.hidden=t.phase=='downloading';b.style.width=(t.pct||0)+'%';}return;}
-  el.innerHTML=head+`<div id="xsRun"><div id="xsRunT" style="margin-top:8px">${esc(body)}</div><div class="xsbar" ${t.phase=='downloading'?'hidden':''}><i id="xsRunB" style="width:${t.pct||0}%"></i></div><div class="ctl"><button onclick="xsStop()">Stop</button></div></div>`;return;}
+  if(run){$('xsRunT').textContent=body;const sk=$('xsSkipB');if(sk)sk.hidden=t.phase=='downloading';const b=$('xsRunB');if(b){b.parentNode.hidden=t.phase=='downloading';b.style.width=(t.pct||0)+'%';}return;}
+  el.innerHTML=head+`<div id="xsRun"><div id="xsRunT" style="margin-top:8px">${esc(body)}</div><div class="xsbar" ${t.phase=='downloading'?'hidden':''}><i id="xsRunB" style="width:${t.pct||0}%"></i></div><div class="ctl"><button onclick="xsStop()">Stop</button><button id="xsSkipB" onclick="xsSkip()" ${t.phase=='downloading'?'hidden':''} title="Stops the check and keeps the original timing. You can then fix it by ear with Fine tune and Speed.">Skip the timing check</button></div></div>`;return;}
  if(t.state=='failed'){el.innerHTML=head+`<div class="bad" style="margin-top:8px">${esc(t.error||'Failed')}</div>`;return;}
  const sc=t.scale&&Math.abs(t.scale-1)>=0.0005;let res;
  if(t.check=='missing')res='<span class="warn">Timing not checked: ffsubsync was not found. See Settings, Subtitles. Listen below to judge the timing.</span>';
- else if(t.check=='unsure')res=`<span class="warn">The timing check was not sure enough to change anything${t.note?' ('+esc(t.note)+')':''}, so the original timing is kept. Listen below to judge it.</span>`;
+ else if(t.check=='skipped')res='<span class="warn">The timing check was skipped, so the original timing is used. Listen below and use Fine tune and Speed to match it by ear.</span>';
+  else if(t.check=='unsure')res=`<span class="warn">The timing check was not sure enough to change anything${t.note?' ('+esc(t.note)+')':''}, so the original timing is kept. Listen below to judge it.</span>`;
  else if(Math.abs(t.offset||0)<0.05&&!sc)res='<span class="ok">The timing already matches the film.</span>';
  else res=`<span class="ok">Timing adjusted: ${xsOff(t.offset)}${sc?', and sped '+(t.scale>1?'down':'up')+' by '+Math.abs((t.scale-1)*100).toFixed(1)+'% (a frame rate difference)':''}.</span>`;
  const adj=t.check=='ok'&&(Math.abs(t.offset||0)>=0.05||sc);
