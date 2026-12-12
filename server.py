@@ -1581,6 +1581,74 @@ def subs_cues(tid, which):
     out.sort(key=lambda c: c[0])
     return {'cues': out}
 
+def shift_val(v):  # redline-fix29
+    if v in (None, ''):
+        return 0.0
+    if isinstance(v, bool):
+        raise ValueError('bad timing shift')
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise ValueError('bad timing shift')
+    if v != v or not -600 <= v <= 600:
+        raise ValueError('the timing shift must be between -600 and 600 seconds')
+    return round(v, 3)
+
+def scale_val(v):  # redline-fix30
+    if v in (None, ''):
+        return 1.0
+    if isinstance(v, bool):
+        raise ValueError('bad speed change')
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise ValueError('bad speed change')
+    if v != v or not 0.7 <= v <= 1.3:
+        raise ValueError('the speed change must be within 30 percent')
+    return round(v, 6)
+
+def srt_shift(src, dst, secs, scale=1.0):  # redline-fix29, fix30
+    # moves every cue by secs (positive = later) and stretches the times by scale, counted from the first line, so the first line stays put;
+    # a cue that would end before 0 is dropped, one that would start before 0 starts at 0
+    with open(src, encoding='utf-8-sig', errors='replace') as f:
+        text = f.read().replace('\r', '')
+    def fmt(t):
+        ms = int(round(t * 1000))
+        return '%02d:%02d:%02d,%03d' % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
+    cues = []
+    for block in re.split(r'\n\s*\n', text):
+        lines = block.strip('\n').split('\n')
+        for i, l in enumerate(lines):
+            m = SRT_TIME.search(l)
+            if not m:
+                continue
+            g = [int(x) for x in m.groups()]
+            a = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 10 ** len(m.group(4))
+            b = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 10 ** len(m.group(8))
+            cues.append((a, b, l[:m.start()], l[m.end():], '\n'.join(lines[i + 1:])))
+            break
+    first = min((c[0] for c in cues), default=0.0)
+    out = []
+    for a, b, pre, post, body in cues:
+        a = first + (a - first) * scale + secs
+        b = first + (b - first) * scale + secs
+        if b > 0:
+            out.append('%d\n%s\n%s' % (len(out) + 1, pre + fmt(max(a, 0)) + ' --> ' + fmt(b) + post, body))
+    if not out:
+        raise ValueError('every subtitle line would end before the start of the film, so that shift is too far')
+    with open(dst + '.tmp', 'w', encoding='utf-8') as f:
+        f.write('\n\n'.join(x.rstrip('\n') for x in out) + '\n\n')
+    os.replace(dst + '.tmp', dst)
+    return len(out)
+
+def subs_shifted(tid, src, which, shift, scale=None):  # redline-fix29, fix30
+    sh, sc = shift_val(shift), scale_val(scale)
+    if not sh and sc == 1.0:
+        return src
+    dst = os.path.join(subs_dir(tid), 'shift-%s-%d-%d.srt' % (which, int(round(sh * 1000)), int(round(sc * 1000000))))
+    srt_shift(src, dst, sh, sc)
+    return dst
+
 def subs_save(r):
     s = load_settings()
     t = subs_task(r.get('id', ''))
@@ -1602,6 +1670,7 @@ def subs_save(r):
     dest = base + '.' + t['lang'] + ('.sdh' if t['hi'] else '') + ('.forced' if t['forced'] else '') + '.srt'
     if os.path.exists(dest):
         raise ValueError('%s already exists next to the film, nothing was changed' % os.path.basename(dest))
+    src = subs_shifted(t['id'], src, r.get('which'), r.get('shift'), r.get('scale'))  # redline-fix29, fix30
     shutil.copyfile(src, dest + '.redline-tmp')
     os.replace(dest + '.redline-tmp', dest)
     return {'saved': dest}
@@ -1622,6 +1691,9 @@ def subs_for_job(lst):
             if t.get('state') != 'done':
                 raise ValueError('a subtitle is still being checked')
             src = subs_file(t['id'], which)
+            shift = shift_val(x.get('shift'))  # redline-fix29
+            scale = scale_val(x.get('scale'))  # redline-fix30
+            src = subs_shifted(t['id'], src, which, shift, scale)
             lang, hi, forced, release = t['lang'], t['hi'], t['forced'], t.get('release', '')
             offset = t.get('offset') if which == 'synced' else 0
         else:
@@ -1633,8 +1705,10 @@ def subs_for_job(lst):
                 raise ValueError('unknown subtitle language')
             hi, forced, release = bool(x.get('hi')), bool(x.get('forced')), str(x.get('release') or '')[:300]
             offset = x.get('offset') if isinstance(x.get('offset'), (int, float)) else None
+            shift = x.get('shift') if isinstance(x.get('shift'), (int, float)) and not isinstance(x.get('shift'), bool) else 0  # redline-fix29: already applied to this file, kept for display
+            scale = x.get('scale') if isinstance(x.get('scale'), (int, float)) and not isinstance(x.get('scale'), bool) else 1  # redline-fix30
         out.append({'src': src, 'lang': lang, 'lang3': OS_LANGS[lang][0], 'lang_name': OS_LANGS[lang][1], 'hi': bool(hi),
-                    'forced': bool(forced), 'title': title, 'which': which, 'release': release, 'offset': offset})
+                    'forced': bool(forced), 'title': title, 'which': which, 'release': release, 'offset': offset, 'shift': shift, 'scale': scale})
     return out
 
 

@@ -247,6 +247,7 @@ tr:has(.atrk:not(:checked)) .atitle{opacity:.45}
 .bbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 /*redline-subs*/
 .xsrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}.xsrow input{min-width:0}
+/*redline-fix29*/.xsft{margin:10px 0 2px}.xsft input[type=range]{flex:1 1 180px;max-width:420px;min-width:140px}.xsft input[type=number]{width:84px}.xsftb button{padding:3px 9px}#xsFtT{margin:2px 0 4px}/*redline-fix30*/#xsSp{max-width:280px}.xsft input[type=number]#xsSpN{width:90px}
 #xsQ{flex:1 1 220px}#xsY{width:76px}#xsL{width:110px}
 #xsRes{max-height:360px;overflow:auto;margin:6px 0}#xsRes table{width:100%}#xsRes td.rel{overflow-wrap:anywhere;max-width:420px}
 .xstag{display:inline-block;border:1px solid #3a4458;border-radius:4px;padding:0 5px;margin:1px 3px 1px 0;font-size:12px;color:#8b96aa;white-space:nowrap}.xstag.ok{color:#86d07a;border-color:#2e5a35}
@@ -905,7 +906,7 @@ function xsHints(path){const n=fname(path).replace(/[._]+/g,' '),o=[];const r=n.
 function xsGuess(path){const n=fname(path).replace(/\.[^.]+$/,'').replace(/[._]+/g,' ').trim();const m=n.match(/^(.*?)[\s(\[]+((?:19|20)\d\d)(?=[\s)\]]|$)/);
  return m&&m[1].trim()?{q:m[1].trim(),y:m[2]}:{q:n.replace(/\s(2160p|1080p|720p|576p|480p|bluray|blu ray|remux|web ?dl|webrip|x26[45]|hevc|uhd)\b.*$/i,'').trim(),y:''};}
 function xsAudio(){const A=P.streams.filter(s=>s.type=='audio');const a=ids(xsD()?'datrk':'atrk')[0];return a!=null?a:(A[0]?A[0].index:null);}
-function xsInit(job){XS=job&&job.ext_subs?job.ext_subs.map(x=>({...x})):[];XT=null;XRES=[];XCUE={};clearTimeout(XTt);xsStopA();xsList();}
+function xsInit(job){XS=job&&job.ext_subs?job.ext_subs.map(x=>({...x})):[];XT=null;XRES=[];XCUE={};XFT=0;XSP=1;clearTimeout(XTt);xsStopA();xsList();}
 function xsOpen(){const b=$('xsBox');if(!b)return;b.hidden=!b.hidden;if(b.hidden)return;
  if(!$('xsQ').value){const g=xsGuess(xsFile());$('xsQ').value=(g.q+' '+xsHints(xsFile())).trim();$('xsY').value=g.y;}if(!$('xsL').value)$('xsL').value=S.subs_langs||'en';
  if(!S.subs_key_set)$('xsMsg').innerHTML='<span class="warn">Add your OpenSubtitles API key in Settings, under Subtitles, first. It is free: sign in at opensubtitles.com, then open API consumers.</span>';}
@@ -917,7 +918,7 @@ async function xsSearch(){const m=$('xsMsg');m.innerHTML='<span class="muted">Se
   $('xsRes').innerHTML=XRES.length?'<table><tr><th>Language</th><th>Release</th><th>Notes</th><th>Downloads</th><th></th></tr>'+XRES.map((x,i)=>`<tr><td>${esc(x.lang_name)}</td><td class="rel">${esc(x.release||x.title)}</td><td>${xsTags(x)}</td><td>${x.downloads.toLocaleString()}</td><td><button onclick="xsGet(${i})">Get</button></td></tr>`).join('')+'</table>':'';}
  catch(e){m.innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function xsGet(i){const x=XRES[i];xsStopA();
- try{const r=await api('subs_get',{path:xsSrc(),title:xsD()?DTT:undefined,file_id:x.file_id,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release||x.title,audio:xsAudio()});XT=r.id;XCUE={};xsPoll();$('xsTask').scrollIntoView({block:'nearest'});}
+ try{const r=await api('subs_get',{path:xsSrc(),title:xsD()?DTT:undefined,file_id:x.file_id,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release||x.title,audio:xsAudio()});XT=r.id;XCUE={};XFT=0;XSP=1;xsPoll();$('xsTask').scrollIntoView({block:'nearest'});}
  catch(e){$('xsMsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function xsStop(){try{await api('subs_stop',{id:XT});}catch(e){}}
 async function xsPoll(){clearTimeout(XTt);if(!XT||!$('xsTask'))return;let t;
@@ -942,28 +943,52 @@ function xsShow(t){const el=$('xsTask');el.hidden=false;
  ${adj?'<div class="xsrow"><span class="muted">Timing to use</span><label><input type="radio" name="xsw" value="synced" checked onchange="xsWhich()"> Adjusted</label><label><input type="radio" name="xsw" value="orig" onchange="xsWhich()"> Original</label></div>':''}
  <div class="xsrow"><span class="muted">Spot check</span><span id="xsSpots" class="xsrow" style="margin:0"></span></div>
  <div id="xsCap" class="muted">Press a spot to hear the film with these subtitles.</div>
+ <div class="xsrow xsft"><span class="muted" title="Moves every line of this subtitle. It is applied on top of the timing chosen above.">Fine tune</span><input type="range" id="xsFt" min="-120" max="120" step="0.1" value="${XFT}" oninput="xsFtSet(this.value)" onchange="xsFtDone()" aria-label="Move the subtitles earlier or later, in seconds"><input type="number" id="xsFtN" min="-600" max="600" step="0.1" value="${XFT}" oninput="xsFtSet(this.value)" onchange="xsFtDone()" aria-label="Seconds"><span class="muted">seconds</span></div>
+ <div class="xsrow xsftb" style="margin-top:0"><button onclick="xsNudge(-1)" title="Move the subtitles 1 second earlier">-1 s</button><button onclick="xsNudge(-0.1)" title="Move the subtitles 0.1 second earlier">-0.1 s</button><button onclick="xsNudge(0.1)" title="Move the subtitles 0.1 second later">+0.1 s</button><button onclick="xsNudge(1)" title="Move the subtitles 1 second later">+1 s</button><button onclick="xsFtReset()">Reset</button></div>
+ <div class="xsrow xsft" style="margin-top:6px"><span class="muted" title="For a subtitle made for a video with a different frame rate. It stretches or squeezes the whole subtitle, counted from its first line.">Speed</span><select id="xsSp" onchange="xsSpPre(this.value)" aria-label="Frame rate change"><option value="none" ${XSP==1?'selected':''}>No change</option><option value="custom" ${XSP!=1&&!XSPP.some(q=>Math.abs(FPSV[q[0]]/FPSV[q[1]]-XSP)<1e-9)?'selected':''}>Custom percent</option>${XSPP.map(q=>`<option value="${q[0]}:${q[1]}" ${Math.abs(FPSV[q[0]]/FPSV[q[1]]-XSP)<1e-9?'selected':''}>Subtitle is for ${q[0]} fps, film is ${q[1]} fps</option>`).join('')}</select><input type="number" id="xsSpN" min="-30" max="30" step="0.01" value="${xsPct()}" oninput="xsSpSet(this.value)" onchange="xsFtDone()" aria-label="Speed change in percent"><span class="muted">percent</span></div>
+ <div id="xsFtT" class="muted"></div>
+ <div class="muted">If the words show up before the voice says them, move the subtitles later (+). If they show up after, move them earlier (-). If the words line up at the start but drift apart further into the film, use Speed: pick a frame rate pair, or type a percent (+ slows the subtitles down, - speeds them up). Speed is counted from the first line, so set the start first. Press a spot again to hear the change.</div>
+ <div id="xsSpH" class="muted"></div>${xsFpsHint()}
  <div class="ctl"><button id="xsAddBtn" onclick="xsAdd()">Add to this job</button><label title="Saves this subtitle as a separate .srt file next to the film. It is not added to the job, so the film gets no embedded track from it."><input type="checkbox" id="xsSv" onchange="$('xsAddBtn').textContent=this.checked?'Save .srt file':'Add to this job'"> Save as separate .srt file</label><span id="xsAct"></span></div>`;
- xsWhich();}
+ xsFtUI();xsWhich();}
 const xsW=()=>{const r=document.querySelector('input[name=xsw]:checked');if(r)return r.value;return 'orig';};
 const xsWfor=t=>t.check=='ok'&&document.querySelector('input[name=xsw]')?xsW():(t.check=='ok'?'synced':'orig');
 let XTD=null;
 async function xsWhich(){xsStopA();let t;try{t=await api('subs_task?id='+encodeURIComponent(XT));}catch(e){return;}XTD=t;const w=xsWfor(t);
  try{if(!XCUE[w])XCUE[w]=(await api('subs_cues?id='+encodeURIComponent(XT)+'&which='+w)).cues;}catch(e){$('xsCap').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
- const C=XCUE[w];if(!$('xsSpots'))return;if(!C.length){$('xsSpots').innerHTML='<span class="warn">No subtitle lines found in the file</span>';return;}
- $('xsSpots').innerHTML=[.25,.5,.75].map(f=>{const c=C.find(c=>c[0]>=(P.duration||0)*f)||C[C.length-1];const st=Math.max(0,Math.floor(c[0]-3));return `<button data-st="${st}" onclick="xsPlay(this)" title="Play 30 seconds from here">&#9654; ${clock(st)}</button>`;}).join('');}
+ xsSpotsBuild();}
+let XFT=0,XSP=1,XAN=0;
+const xsMap=t=>XAN+(t-XAN)*XSP+XFT;
+const FPSV={'23.976':24000/1001,'24':24,'25':25,'29.97':30000/1001};
+const XSPP=[['25','23.976'],['23.976','25'],['25','24'],['24','25'],['24','23.976'],['23.976','24'],['29.97','23.976'],['23.976','29.97']];
+const xsPct=()=>+(((XSP-1)*100).toFixed(3));
+function xsFilmFps(){const v=P&&P.streams&&P.streams.find(s=>s.type=='video'),m=v&&/^(\d+)\/(\d+)$/.exec(v.fps||'');return m&&+m[2]?+m[1]/+m[2]:0;}
+function xsFpsHint(){const f=xsFilmFps();return f?`<div class="muted">This film runs at ${+f.toFixed(3)} fps.</div>`:'';}
+function xsSpotStart(c){let st=Math.max(0,Math.floor(xsMap(c)-3));if(P&&P.duration)st=Math.min(st,Math.max(0,Math.floor(P.duration-30)));return st;}
+function xsSpotsBuild(){const w=XTD?xsWfor(XTD):null,C=w&&XCUE[w];if(!P||!C||!$('xsSpots'))return;if(!C.length){$('xsSpots').innerHTML='<span class="warn">No subtitle lines found in the file</span>';return;}
+ XAN=C[0][0];const n=C.length,few=n<60,pick=few?[...new Set([0,Math.floor((n-1)/2),n-1])].map(i=>C[i]):[.25,.5,.75].map(f=>C.find(c=>c[0]>=(P.duration||0)*f)||C[n-1]);
+ $('xsSpots').innerHTML=pick.map(c=>{const st=xsSpotStart(c[0]);return `<button data-c="${c[0]}" data-st="${st}" onclick="xsPlay(this)" title="Play 30 seconds from here">&#9654; ${clock(st)}</button>`;}).join('');
+ const h=$('xsSpH');if(h)h.textContent=few?'This subtitle has only '+n+' lines, so the spots are its first, middle and last line. Check the start and the end.':'';}
+function xsFtSet(v){v=parseFloat(v);if(!isFinite(v))v=0;v=Math.max(-600,Math.min(600,Math.round(v*10)/10));XFT=v;const r=$('xsFt'),n=$('xsFtN');if(r)r.value=v;if(n&&document.activeElement!==n)n.value=v;xsFtUI();}
+function xsSpSet(p){p=parseFloat(p);if(!isFinite(p))p=0;p=Math.max(-30,Math.min(30,Math.round(p*1000)/1000));XSP=1+p/100;const s=$('xsSp'),n=$('xsSpN');if(s)s.value=p?'custom':'none';if(n&&document.activeElement!==n)n.value=p;xsFtUI();}
+function xsSpPre(v){if(v=='custom')return;if(v=='none')XSP=1;else{const q=v.split(':');XSP=FPSV[q[0]]/FPSV[q[1]];}const n=$('xsSpN');if(n)n.value=xsPct();xsFtUI();xsFtDone();}
+function xsNudge(d){xsFtSet(XFT+d);xsFtDone();}
+function xsFtReset(){XFT=0;XSP=1;const r=$('xsFt'),n=$('xsFtN'),s=$('xsSp'),p=$('xsSpN');if(r)r.value=0;if(n)n.value=0;if(s)s.value='none';if(p)p.value=0;xsFtUI();xsFtDone();}
+function xsFtUI(){const e=$('xsFtT');if(!e)return;const t=[];if(XFT)t.push('moved '+Math.abs(XFT).toFixed(1)+' s '+(XFT>0?'later':'earlier'));if(XSP!=1)t.push('run '+Math.abs(xsPct()).toFixed(2)+'% '+(XSP>1?'slower':'faster')+', counted from the first line');e.textContent=t.length?'The subtitles will be '+t.join(' and ')+', compared with the timing chosen above.':'';}
+function xsFtDone(){document.querySelectorAll('#xsSpots button').forEach(b=>{const st=xsSpotStart(+b.dataset.c);b.dataset.st=st;if(b!==XAb)b.innerHTML='&#9654; '+clock(st);});}
 function xsPlay(btn){if(XA&&XAb===btn){xsStopA();return;}xsStopA();if(typeof stopTrack=='function')stopTrack();const au=xsAudio();if(au==null||!XTD)return;
- const w=xsWfor(XTD),st=+btn.dataset.st;XA=new Audio('/sample?path='+encodeURIComponent(xsSrc())+'&index='+au+'&start='+st+(xsD()?'&title='+DTT:''));XAs=st;XAb=btn;btn.innerHTML='&#9632; '+clock(st);
+ const w=xsWfor(XTD),st=xsSpotStart(+btn.dataset.c);btn.dataset.st=st;XA=new Audio('/sample?path='+encodeURIComponent(xsSrc())+'&index='+au+'&start='+st+(xsD()?'&title='+DTT:''));XAs=st;XAb=btn;btn.innerHTML='&#9632; '+clock(st);
  $('xsCap').textContent='Loading...';XA.onended=xsStopA;XA.onerror=()=>{xsStopA();$('xsCap').innerHTML='<span class="bad">Could not play this spot</span>';};XA.play().catch(()=>{});
- const loop=()=>{if(!XA)return;if(!P||!$('xsCap')){xsStopA();return;}const t=XAs+XA.currentTime,c=(XCUE[w]||[]).find(c=>c[0]<=t&&t<c[1]);$('xsCap').textContent=XA.currentTime>0?(c?c[2]:' '):'Loading...';XAraf=requestAnimationFrame(loop);};loop();}
+ const loop=()=>{if(!XA)return;if(!P||!$('xsCap')){xsStopA();return;}const t=XAs+XA.currentTime,c=(XCUE[w]||[]).find(c=>xsMap(c[0])<=t&&t<xsMap(c[1]));$('xsCap').textContent=XA.currentTime>0?(c?c[2]:' '):'Loading...';XAraf=requestAnimationFrame(loop);};loop();}
 function xsStopA(){cancelAnimationFrame(XAraf);if(XA){XA.pause();XA.removeAttribute('src');XA.load();XA=null;}if(XAb){XAb.innerHTML='&#9654; '+clock(+XAb.dataset.st);XAb=null;}}
 async function xsAdd(){if(!XTD)return;const id=XT,t=XTD,w=xsWfor(t),m=$('xsAct');let saved='';
- if($('xsSv')&&$('xsSv').checked){m.innerHTML='<span class="muted">Saving...</span>';try{const r=await api('subs_save',{id,which:w,outname:xsD()?$('oname').value:undefined});m.innerHTML='<span class="ok">Saved as '+esc(fname(r.saved))+'. Not added to this job.</span>';return;}catch(e){m.innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}}
- if(XS.some(x=>x.id==id&&x.which==w)){m.innerHTML='<span class="muted">Already added to this job.'+esc(saved)+'</span>';return;}
- XS.push({id,which:w,lang:t.lang,lang_name:t.lang_name,hi:t.hi,forced:t.forced,release:t.release,offset:w=='synced'?t.offset:0,title:xsName(t)});xsList();
+ if($('xsSv')&&$('xsSv').checked){m.innerHTML='<span class="muted">Saving...</span>';try{const r=await api('subs_save',{id,which:w,shift:XFT,scale:XSP,outname:xsD()?$('oname').value:undefined});m.innerHTML='<span class="ok">Saved as '+esc(fname(r.saved))+'. Not added to this job.</span>';return;}catch(e){m.innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}}
+ if(XS.some(x=>x.id==id&&x.which==w&&(x.shift||0)==XFT&&(x.scale||1)==XSP)){m.innerHTML='<span class="muted">Already added to this job.'+esc(saved)+'</span>';return;}
+ XS.push({id,which:w,lang:t.lang,lang_name:t.lang_name,hi:t.hi,forced:t.forced,release:t.release,offset:w=='synced'?t.offset:0,shift:XFT,scale:XSP,title:xsName(t)});xsList();
  m.innerHTML='<span class="ok">Added. It goes in after the kept subtitle tracks.'+esc(saved)+'</span>';}/*redline-fix2*/
 function xsList(){const el=$('xsList');if(!el)return;if(!XS.length){el.innerHTML='';return;}
- el.innerHTML='<table><tr><th>Added</th><th>Name</th><th>Timing</th><th></th></tr>'+XS.map((x,i)=>`<tr><td>${esc(x.lang_name)}${x.forced?' (forced)':''}</td><td><input type="text" value="${esc(x.title||'')}" maxlength="200" placeholder="No name" aria-label="Name for added subtitle ${i+1}" oninput="XS[${i}].title=this.value"></td><td class="muted">${x.which=='synced'&&x.offset?'adjusted, '+xsOff(x.offset):'original'}</td><td><button class="icon x" title="Remove" onclick="XS.splice(${i},1);xsList()">&#10005;</button></td></tr>`).join('')+'</table>';}
-function xsJob(){return XS.map(x=>({id:x.id,which:x.which,file:x.file,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release,offset:x.offset,title:x.title}));}
+ el.innerHTML='<table><tr><th>Added</th><th>Name</th><th>Timing</th><th></th></tr>'+XS.map((x,i)=>`<tr><td>${esc(x.lang_name)}${x.forced?' (forced)':''}</td><td><input type="text" value="${esc(x.title||'')}" maxlength="200" placeholder="No name" aria-label="Name for added subtitle ${i+1}" oninput="XS[${i}].title=this.value"></td><td class="muted">${x.which=='synced'&&x.offset?'adjusted, '+xsOff(x.offset):'original'}${x.shift?', moved '+Math.abs(x.shift).toFixed(1)+' s '+(x.shift>0?'later':'earlier'):''}${x.scale&&x.scale!=1?', speed '+((x.scale-1)*100>0?'+':'')+((x.scale-1)*100).toFixed(2)+'%':''}</td><td><button class="icon x" title="Remove" onclick="XS.splice(${i},1);xsList()">&#10005;</button></td></tr>`).join('')+'</table>';}
+function xsJob(){return XS.map(x=>({id:x.id,which:x.which,file:x.file,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release,offset:x.offset,shift:x.shift,scale:x.scale,title:x.title}));}
 async function editJob(id){try{const j=await api('job?id='+encodeURIComponent(id));if(j.disc)await openDisc(j.input,j);else await openFile(j.input,j);}catch(e){alert(e.message)}}
 /*redline-disc*/
 const delName=p=>{const s=String(p||'').replace(/\/+$/,'').split('/');return /^(VIDEO_TS|BDMV)$/i.test(s[s.length-1])&&s.length>1?s.slice(-2).join('/'):s[s.length-1];};/*redline-fix3*/
