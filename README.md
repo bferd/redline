@@ -1,6 +1,4 @@
-# Redline
-
-![Redline header](docs/header.png)
+![Redline](docs/header.png)
 
 Redline is a WebUI for shrinking your movie library without losing visual or audible quality. It scans your video files with ffprobe, suggests what to do with each one based on what your own Media Centre can play, and shows the space you would save. Sort and filter the list, then add a file or a whole disc to the queue.
 
