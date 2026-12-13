@@ -23,7 +23,6 @@ for _d in (STATE, QUEUE, LOGS, os.path.join(QUEUE, 'done'), os.path.join(QUEUE, 
 
 DEFAULTS = {
     'media_root': '/mnt',
-    'start_dir': '',
     'vaapi_device': '',
     'target_2160': 18,
     'target_1080': 8,
@@ -51,6 +50,7 @@ DEFAULTS = {
     'play_dtshd_hr': True,  # redline-fix40
     'play_dtsx': True,
     'library_dir': '',
+    'library_exclude': '',  # redline-fix45
     'notify_urls': '',
     'notify_done': True,
     'notify_failed': True,
@@ -305,6 +305,9 @@ def load_settings():
     s = dict(DEFAULTS)
     saved = read_json(SETTINGS_FILE, {})
     if isinstance(saved, dict):
+        old_start = str(saved.get('start_dir') or '').strip().rstrip('/')  # redline-fix46: the old start folder becomes the Library folder
+        if old_start and not str(saved.get('library_dir') or '').strip():
+            saved = dict(saved, library_dir=old_start)
         s.update({k: v for k, v in saved.items() if k in DEFAULTS})
     return s
 
@@ -328,10 +331,7 @@ def save_settings(new):
     if not os.path.isabs(root):
         raise ValueError('media root must be an absolute path')
     out['media_root'] = root
-    start = str(new.get('start_dir', s['start_dir'])).strip().rstrip('/')
-    if start and not os.path.isabs(start):
-        raise ValueError('start folder must be an absolute path')
-    out['start_dir'] = start
+    # redline-fix46: the start folder setting is gone, the Library folder replaces it
     dev = str(new.get('vaapi_device', s['vaapi_device'])).strip()
     if dev and not dev.startswith('/dev/'):
         raise ValueError('GPU device must be a /dev path, or blank for auto')
@@ -360,7 +360,23 @@ def save_settings(new):
     lib = str(new.get('library_dir', s['library_dir'])).strip().rstrip('/')
     if lib and not os.path.isabs(lib):
         raise ValueError('library folder must be an absolute path')
+    if lib:  # redline-fix46: the Library folder must sit inside the media root
+        rl, rr = os.path.realpath(lib), os.path.realpath(root)
+        if rl != rr and not rl.startswith(rr.rstrip('/') + '/'):
+            raise ValueError('library folder must be inside the media root (%s)' % root)
     out['library_dir'] = lib
+    ex = []  # redline-fix45: folders to skip, one per line
+    for x in str(new.get('library_exclude', s['library_exclude'])).splitlines():
+        x = x.strip().rstrip('/')
+        if not x:
+            continue
+        if '/' in x and not x.startswith('/'):
+            raise ValueError('Folders to skip: use a full path starting with / or a plain folder name (%s)' % x)
+        if x not in ex:
+            ex.append(x)
+    if len(ex) > 100:
+        raise ValueError('too many folders to skip')
+    out['library_exclude'] = '\n'.join(ex)
     urls = '\n'.join(x.strip() for x in str(new.get('notify_urls', s['notify_urls'])).splitlines() if x.strip())
     if len(urls) > 8000:
         raise ValueError('notification URLs are too long')

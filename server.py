@@ -14,11 +14,27 @@ SCAN = {'running': False, 'phase': '', 'listed': 0, 'total': 0, 'done': 0, 'prob
 LIB_LOCK = threading.Lock()
 
 def lib_root(s):
-    return safe(s['library_dir'] or s['start_dir'] or s['media_root'], s)
+    return safe(s['library_dir'] or s['media_root'], s)  # redline-fix46
 
-def walk_videos(root):
+def skip_list(s):  # redline-fix45: folders the user wants left out of the Library scan and the disc search
+    return [x for x in str(s.get('library_exclude') or '').splitlines() if x.strip()]
+
+def skipped(path, ex):
+    # a full path skips that folder and everything under it; a plain name skips every folder with that name
+    if not ex:
+        return False
+    parts = [c.lower() for c in path.split('/') if c]
+    for e in ex:
+        if e.startswith('/'):
+            if path == e or path.startswith(e + '/'):
+                return True
+        elif e.lower() in parts:
+            return True
+    return False
+
+def walk_videos(root, ex=()):
     for dp, dn, fn in os.walk(root):
-        dn[:] = sorted(d for d in dn if not d.startswith('.') and d.upper() not in ('VIDEO_TS', 'BDMV'))
+        dn[:] = sorted(d for d in dn if not d.startswith('.') and d.upper() not in ('VIDEO_TS', 'BDMV') and not skipped(os.path.join(dp, d), ex))
         for f in sorted(fn):
             if not f.startswith('.') and os.path.splitext(f)[1].lower() in VIDEO_EXT:
                 yield os.path.join(dp, f)
@@ -35,7 +51,7 @@ def scan_worker():
         if not reachable(root, s['drive_timeout']):
             raise ValueError('library folder %s is not reachable' % root)
         files = []
-        for p in walk_videos(root):
+        for p in walk_videos(root, skip_list(s)):
             files.append(p)
             SCAN['listed'] = len(files)
         if SCAN['stop']:
@@ -126,7 +142,8 @@ def library():
         pass
     with LIB_LOCK:
         cache = read_json(LIBRARY, {})
-    files = [dict(v, path=p) for p, v in sorted(cache.items(), key=lambda x: x[0].lower()) if p.startswith(prefix)]
+    ex = skip_list(s)  # redline-fix45
+    files = [dict(v, path=p) for p, v in sorted(cache.items(), key=lambda x: x[0].lower()) if p.startswith(prefix) and not skipped(p, ex)]
     kept = {}
     for e in history():
         if e.get('result') == 'ok' and not e.get('original_deleted') and not e.get('out_deleted') and e.get('in') in cache:
@@ -401,7 +418,7 @@ def ha_status():
 
 def browse(path):
     s = load_settings()
-    rp = safe(path or s['start_dir'] or s['media_root'], s)
+    rp = safe(path or s['library_dir'] or s['media_root'], s)  # redline-fix46
     root = os.path.realpath(s['media_root'])
     dirs, files, discs = [], [], []
     with os.scandir(rp) as it:
@@ -429,7 +446,7 @@ def norm(t):
 
 def search(root, q):
     s = load_settings()
-    rp = safe(root or s['start_dir'] or s['media_root'], s)
+    rp = safe(root or s['library_dir'] or s['media_root'], s)  # redline-fix46
     words = norm(q).split()
     out = {'root': rp, 'dirs': [], 'files': [], 'discs': [], 'truncated': False}
     if not words:
@@ -983,6 +1000,48 @@ def lib_delete(path, keep):  # redline-fix40: delete one copy of a duplicate, on
             write_json(LIBRARY, cache)
     return {'ok': True}
 
+def disc_list():  # redline-fix44: every disc (ISO, VIDEO_TS, BDMV) under the library folder, and whether a video file sits next to it
+    s = load_settings()
+    root = lib_root(s)
+    ex = skip_list(s)  # redline-fix45
+    found = []
+    truncated = False
+    for dp, dn, fn in os.walk(root):
+        dn[:] = [d for d in dn if not d.startswith('.') and not skipped(os.path.join(dp, d), ex)]
+        for d in list(dn):
+            if d.upper() in ('VIDEO_TS', 'BDMV'):
+                dn.remove(d)
+                p = os.path.join(dp, d)
+                k = disc_kind_of(p)
+                if k:
+                    found.append((p, k, dp))
+        for f in fn:
+            if f.lower().endswith('.iso') and not f.startswith('.'):
+                p = os.path.join(dp, f)
+                if disc_kind_of(p):
+                    found.append((p, 'iso', dp))
+        if len(found) >= 500:
+            truncated = True
+            break
+    per = {}
+    for p, k, dp in found:
+        per[dp] = per.get(dp, 0) + 1
+    vids = {}
+    out = []
+    for p, k, dp in sorted(found, key=lambda x: x[0].lower()):
+        if dp not in vids:
+            try:
+                vids[dp] = sorted(n for n in os.listdir(dp) if not n.startswith('.') and os.path.splitext(n)[1].lower() in VIDEO_EXT and os.path.isfile(os.path.join(dp, n)))
+            except OSError:
+                vids[dp] = []
+        nm = norm(disc_name(p))
+        # one disc in the folder: any video file there belongs to it; several discs: the video name must match the disc name
+        have = [v for v in vids[dp] if per[dp] == 1 or nm in norm(v) or norm(os.path.splitext(v)[0]) in nm]
+        e = disc_entry(p, k, root)
+        e['video'] = have[:3]
+        out.append(e)
+    return {'root': root, 'discs': out, 'truncated': truncated}
+
 def hist_info():  # redline-fix35
     def size(p):
         try:
@@ -1405,6 +1464,8 @@ def client_ok(addr, nets=None):
         return False
     if getattr(ip, 'ipv4_mapped', None):
         ip = ip.ipv4_mapped
+    if ip.is_loopback:  # redline-fix45: this machine is always allowed
+        return True
     return any(ip.version == n.version and ip in n for n in nets)
 
 def save_settings_from(r, addr):
@@ -2731,6 +2792,8 @@ class H(BaseHTTPRequestHandler):
                 self.send(200, hist_cmp(q('id')))
             elif u.path == '/hist_info':
                 self.send(200, hist_info())
+            elif u.path == '/disc_list':
+                self.send(200, disc_list())
             elif u.path == '/hist_view':
                 self.send(200, hist_view(q('what')))
             elif u.path in ('/rest', '/ha'):  # redline-fix39: /rest is the name to use, /ha keeps working for anything already pointed at it

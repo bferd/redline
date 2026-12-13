@@ -173,6 +173,9 @@ html,body{overflow-x:clip}
 @media (max-width:700px){.sfields{grid-template-columns:minmax(0,1fr)}.sbar{margin:16px -12px -12px;padding:10px 12px;bottom:-12px}}
 /*redline-overlay*/
 .qbtn{display:inline-flex;align-items:center;gap:6px}.qbtn svg{width:15px;height:15px;flex:none}
+#libBtn .lspin{display:none;animation:libspin .9s linear infinite}#libBtn.scn .lspin{display:inline}#libBtn.scn .lic{display:none}@keyframes libspin{to{transform:rotate(360deg)}}
+.libcnt{font-variant-numeric:tabular-nums;opacity:.75;font-size:.9em}
+@media (prefers-reduced-motion:reduce){#libBtn .lspin{animation:none}}
 footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 body.ovopen{overflow:hidden}
 .ovl{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,9,13,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);opacity:0;transition:opacity .22s ease}
@@ -273,7 +276,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div id="cur" class="card muted">Idle</div>
 </div>
 
-<h2>Queue <button id="runBtn" onclick="toggleRun()">Start</button> <button class="qbtn" onclick="ovOpen('add')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>Add job</button> <button class="qbtn" onclick="ovOpen('lib')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3v10M5.5 3v10M9 3.2l3.2 9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>Library</button> <button class="danger" id="qclrBtn" hidden onclick="clearQueue()">Clear queue</button> <span id="runNote" class="phase muted"></span> <span id="qest"></span></h2>
+<h2>Queue <button id="runBtn" onclick="toggleRun()">Start</button> <button class="qbtn" onclick="ovOpen('add')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>Add job</button> <button class="qbtn" id="libBtn" onclick="ovOpen('lib')"><svg class="lic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3v10M5.5 3v10M9 3.2l3.2 9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><svg class="lspin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-opacity=".25" stroke-width="2" fill="none"/><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>Library<span id="libCnt" class="libcnt" hidden></span></button> <button class="danger" id="qclrBtn" hidden onclick="clearQueue()">Clear queue</button> <span id="runNote" class="phase muted"></span> <span id="qest"></span></h2>
 <div id="queue" class="card muted">Empty. Use Add job or Library to queue a film.</div>
 
 <div id="totSec" hidden>
@@ -292,7 +295,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div id="libBox" class="ovl" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div class="ovp"><div class="ovh"><h2 id="libT">Library</h2><button class="icon ovx" title="Close" aria-label="Close" onclick="ovClose()">&#10005;</button></div><div class="ovb"><div class="card">
 <div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><span id="scanst" class="muted"></span></div>
 <div class="bar" id="scanbarw" style="display:none"><div class="fill" id="scanbar" style="width:0%"></div></div>
-<div class="lctl"><select id="lf" onchange="$('lhd').checked=false;renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select><label class="chk" id="lhl" style="margin-left:10px;white-space:nowrap"><input type="checkbox" id="lhd" onchange="renderLib()"> Hide files done in Redline</label>
+<div class="lctl"><select id="lf" onchange="$('lhd').checked=false;DISCS=null;renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="discs">Discs (DVD and Blu-ray)</option><option value="all">All files</option></select><label class="chk" id="lhl" style="margin-left:10px;white-space:nowrap"><input type="checkbox" id="lhd" onchange="renderLib()"> Hide files done in Redline</label>
 <input type="text" id="lq" placeholder="Filter by name..." oninput="renderLib()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" style="flex:1;min-width:160px"></div>
 <div id="libsum" class="muted"></div><div id="libtable" class="muted">Not loaded yet.</div></div></div></div></div>
 
@@ -1107,7 +1110,7 @@ async function dsubPrev(i){const b=$('dsubv');if(!b||!DQ||!P)return;b.innerHTML=
 function discTitles(){const o={},on=new Set([...ids('datrk'),...ids('dstrk')]);document.querySelectorAll('.dtitle').forEach(e=>{const v=e.value.trim();if(on.has(+e.dataset.i)&&v!==e.dataset.orig)o[e.dataset.i]=v;});return o;}/*redline-fix5*/
 async function addDisc(){if(!DQ||!P)return;if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
  try{await api('add_disc',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),ext_subs:xsJob(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),outname:$('oname').value,replace:editing||''});
- const msg=(editing?'Saved changes to ':'Added to queue: ')+DQ.name+(DQ.kind=='bluray'?', playlist ':', title ')+DTT;const wasEdit=editing;editing=null;P=null;DQ=null;lastQueue='';if(wasEdit||!$('stayOpen').checked)ovClose();
+ const msg=(editing?'Saved changes to ':'Added to queue: ')+DQ.name+(DQ.kind=='bluray'?', playlist ':', title ')+DTT;const wasEdit=editing;editing=null;P=null;DQ=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 const xsNorm=s=>String(s||'').toLowerCase().replace(/\.[a-z0-9]{2,4}$/,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -1137,7 +1140,8 @@ async function loadLib(){$('libtable').innerHTML='Loading...';
  await markDups();
  renderLib();}
 function renderLib(){if(!LIB)return;
- /*redline-fix43*/$('lhl').style.display=['done','kept'].includes($('lf').value)?'none':'';
+ /*redline-fix43*/$('lhl').style.display=['done','kept','discs'].includes($('lf').value)?'none':'';
+ if($('lf').value=='discs'){discShow();return;}/*redline-fix44*/
  const fv=$('lf').value,DUPV=fv=='dups',q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
  const queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
  let rows=LROWS.filter(r=>/*redline-fix42*/!($('lhd').checked&&(r.dn||r.kind=='kept'))&&(fv=='all'||/*redline-fix36*/(fv=='dups'?r.dg!=null:fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
@@ -1237,6 +1241,23 @@ async function dupDel(i){const g=DUPS[DUPG]||[],r=g[i],o=g.find((x,j)=>j!=i);if(
  const rest=g.filter((x,j)=>j!=i).map(x=>x.f.path);await loadLib();const k=DUPS.findIndex(x=>x.some(y=>rest.includes(y.f.path)));if(k<0){ovClose();return;}DUPG=k;dupDraw();}
 async function dupReset(){if(!confirm('Show every kept duplicate group in Duplicates again?'))return;try{await api('dup_keep_reset',{});}catch(e){alert(e.message);return;}LIB=null;}
 /*redline-fix41*/
+var DISCS=null,DISCBUSY=false;/*redline-fix44*/
+async function discShow(){
+ if(DISCS==null){
+  if(DISCBUSY)return;DISCBUSY=true;$('libtable').className='muted';$('libtable').innerHTML='Looking for discs ...';$('libsum').textContent='';
+  try{DISCS=await api('disc_list');}catch(e){DISCBUSY=false;$('libtable').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
+  DISCBUSY=false;if($('lf').value!='discs')return;}
+ const q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean),queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
+ let rows=DISCS.discs.filter(d=>q.every(w=>d.path.toLowerCase().includes(w)));
+ rows.sort((a,b)=>(a.video.length?1:0)-(b.video.length?1:0)||a.name.localeCompare(b.name));
+ const none=DISCS.discs.filter(d=>!d.video.length).length;
+ $('libsum').textContent=DISCS.discs.length+' discs in '+DISCS.root+'. '+none+' have no video file next to them.'+(DISCS.truncated?' Showing the first 500 only.':'');
+ if(!rows.length){$('libtable').className='muted';$('libtable').innerHTML=DISCS.discs.length?'No discs match':'No discs found (.iso files, VIDEO_TS and BDMV folders).';return;}
+ $('libtable').className='';
+ $('libtable').innerHTML='<table><tr><th>Disc</th><th>Type</th><th>Size</th><th>Video file next to it</th><th></th></tr>'+rows.map((d,i)=>{
+  const pt=d.name.split('/'),isf=d.kind!='iso'&&pt.length>1,ti=isf?pt[pt.length-2]:pt[pt.length-1],fl=pt.slice(0,pt.length-(isf?2:1)).join('/');
+  return `<tr><td>${esc(ti)}<div class="muted">${esc(fl?fl+'/':'')}${isf?esc(pt[pt.length-1]):''}</div></td><td>${esc(d.label)}</td><td>${gb(d.size)}</td><td>${d.video.length?'<span class="badge ok">'+esc(d.video.join(', '))+'</span>':'<span class="muted">None</span>'}</td><td>${queued.has(d.path)?'<span class="badge info">Queued</span>':`<button onclick="discOpen(${DISCS.discs.indexOf(d)})">Open</button>`}</td></tr>`;}).join('')+'</table>';}
+function discOpen(i){LIBBACK=true;openDisc(DISCS.discs[i].path);}
 var LIBBACK=false;function openLib(i){LIBBACK=true;openFile(LSHOWN[i].f.path);}/*redline-fix21*/
 function scanUI(sc){if(!sc)return;
  $('scanBtn').textContent=sc.running?'Stop scan':'Scan library';
@@ -1249,13 +1270,14 @@ function scanUI(sc){if(!sc)return;
  else if(sc.finished)t=`Last scan finished ${new Date(sc.finished*1000).toLocaleString()}, took ${hms(sc.finished-sc.started)}. Read ${sc.probed} new or changed files, the rest came from the cache.`;
  $('scanst').textContent=t;
  if(wasScanning&&!sc.running&&$('libBox').open)loadLib();
+ const lb=$('libBtn'),lc=$('libCnt');/*redline-fix46*/
+ if(lb&&lc){lb.classList.toggle('scn',!!sc.running);lc.hidden=!sc.running;lc.textContent=sc.running?(sc.phase=='listing'?sc.listed:sc.done).toLocaleString():'';lb.title=sc.running?(sc.phase=='listing'?'Scanning the library: finding video files, '+sc.listed.toLocaleString()+' so far':'Scanning the library: '+sc.done.toLocaleString()+' of '+sc.total.toLocaleString()+' files'):'';}
  wasScanning=sc.running;}
 async function scanToggle(){try{await api(ST&&ST.scan&&ST.scan.running?'scan_stop':'scan',{});}catch(e){alert(e.message)}tick();}
 
 // ---------- settings ----------
 const FIELDS=[
- ['media_root','text','Media root','Top folder the browser can open. Jobs can only use files inside it.'],
- ['start_dir','text','Start folder','Where the browser opens. Blank means the media root.'],
+ ['media_root','text','Media root','Top folder Redline can open. The Library folder and every job file must be inside it.'],
  ['vaapi_device','device','GPU device','Render device used for hardware re-encoding through VAAPI, the Linux video acceleration interface. Auto picks the first one found.'],
  ['target_2160','number','Target bitrate 4K (Mb/s)',''],
  ['target_1080','number','Target bitrate 1080p (Mb/s)',''],
@@ -1270,7 +1292,8 @@ const FIELDS=[
  ['stall_seconds','number','Stall warning (seconds)','Check engine light after this long with no progress.'],
  ['drive_timeout','number','Drive check timeout (seconds)','How long to wait for a drive to answer before treating it as offline.'],
  ['drive_retry','number','Drive retry interval (seconds)','How often to check again while waiting for a drive.'],
- ['library_dir','text','Library folder','Folder the library scan reads, including subfolders. Blank means the start folder.'],
+ ['library_dir','text','Library folder','Folder the library scan reads, including subfolders. It is also where the file browser opens. Blank means the media root. Must be inside the media root.'],/*redline-fix45*/
+ ['library_exclude','textarea','Folders to skip','One per line. A full path (like /mnt/disk/Concerts) skips that folder and everything in it. A plain name (like Extras) skips every folder with that name. Applies to the Library scan and the disc search. Skipped files leave the Library list now, and the next scan forgets them.'],
  ['delete_original_enabled','check','Allow deleting','Adds a Delete button to duplicates found in the Library and to verified jobs in the Finished list. Clicking it asks you to confirm twice before the file is deleted.'],
  ['finished_autoclear','check','Remove a job from the Finished list when its original is deleted','The Totals are kept separately and are not affected. Any row can also be removed on its own with Clear.'],
  ['play_dv','check','My TV plays Dolby Vision','Ticked: Dolby Vision files are kept as they are, so the layer is not lost. Not ticked: they are judged like any other HDR file and can be re-encoded.'],
@@ -1315,7 +1338,7 @@ const FIELDS=[
  ['totals_time','check','Show Encode time',''],
 ];
 const SECS=[
- ['files','Files and folders',true,['media_root','start_dir']],
+ ['fin','Folders, Library and Finished Tasks',true,['media_root','library_dir','library_exclude','dup_runtime_secs','delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],/*redline-fix46*/
  ['encode','Encoding',true,['vaapi_device','target_2160','target_1080','target_720','remux_factor','old_codec_factor','min_savings_gb']],
  ['queue','Queue and drives',true,['quiet_enabled','quiet_start','quiet_end','stall_seconds','drive_timeout','drive_retry']],
  ['tracks','Tracks',true,['languages','audio_names']],
@@ -1323,12 +1346,11 @@ const SECS=[
  ['level','Dialogue Leveler',false,['level_preset','level_target','level_lufs','level_eac3','level_aac','level_center','level_threshold','level_ratio','level_attack','level_release']],
  ['subs','Subtitles',false,['subs_key','subs_user','subs_pass','subs_langs','subs_names','subs_tool']],
  ['notify','Notifications',false,['notify_urls','notify_started','notify_done','notify_failed','notify_queue']],
- ['fin','Library and Finished Tasks',false,['library_dir','dup_runtime_secs','delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],
  ['access','Access',false,['logout_url','allowed_clients','listen_address']],
 ];
 // a field shows only when its rule holds: "key" = box ticked, "key=value" = equals, "key*" = not empty
 const SDEP={quiet_start:'quiet_enabled',quiet_end:'quiet_enabled',level_lufs:'level_target=custom',level_center:'level_preset=custom',level_threshold:'level_preset=custom',level_ratio:'level_preset=custom',level_attack:'level_preset=custom',level_release:'level_preset=custom',subs_pass:'subs_user*',notify_done:'notify_urls*',notify_failed:'notify_urls*',notify_queue:'notify_urls*'};
-const SWIDE=['media_root','start_dir','library_dir','notify_urls','allowed_clients','logout_url'];
+const SWIDE=['media_root','library_dir','notify_urls','allowed_clients','logout_url'];
 const SOPEN={};
 function sDeps(){document.querySelectorAll('#settings [data-dep]').forEach(w=>{const r=w.dataset.dep;let ok;
  if(r.endsWith('*')){const k=r.slice(0,-1),e=$('s_'+k);ok=!!e&&(e.value.trim()!==''||(!!S[k+'_set']&&!e.dataset.dirty));}
@@ -1348,7 +1370,7 @@ async function loadSettings(){
  $('settings').innerHTML=`<div class="muted">ffmpeg: ${d.ffmpeg?'<span class="ok">found</span>':'<span class="bad">not found (nothing can run)</span>'} &middot; ffprobe: ${d.ffprobe?'<span class="ok">found</span>':'<span class="bad">not found (files cannot be read or added)</span>'} &middot; apprise: ${d.apprise?'<span class="ok">found</span>':'<span class="warn">not found (notifications will not be sent)</span>'} &middot; mkvpropedit: ${d.mkvpropedit?'<span class="ok">found</span>':'<span class="warn">not found (bitrate tags will not be refreshed)</span>'} &middot; ffsubsync: ${d.ffsubsync?'<span class="ok">found</span>':'<span class="warn">not found (subtitle timing will not be checked)</span>'} &middot; GPU in use: ${!d.device_in_use?'<span class="bad">none found (re-encode jobs cannot run, copy jobs still can)</span>':d.device_ok?'<span class="ok">'+esc(d.device_name)+'</span> ('+esc(d.device_in_use)+', VAAPI)':'<span class="bad">'+esc(d.device_in_use)+' does not exist (re-encode jobs cannot run)</span>'}</div>
  ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open${id=='fin'?';if(this.open)histLoad()':''}"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}${id=='fin'?'<div id="hbody" class="sf wide muted">Loading...</div><div class="sf wide"><label>Kept duplicate groups</label><div class="help">Groups you chose to keep as they are, so they no longer show as duplicates.</div><div class="lvrow" style="margin-top:6px"><button class="danger" onclick="dupReset()">Reset kept groups</button></div></div>':''}</div></details>`).join('')}
   <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
- $('settings').oninput=$('settings').onchange=sDeps;sDeps();if(SOPEN.fin)histLoad();}
+ $('settings').oninput=$('settings').onchange=sDeps;sDeps();if('fin' in SOPEN?SOPEN.fin:true)histLoad();}
 const fmtB=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';/*redline-fix35*/
 async function histLoad(){const b=$('hbody');if(!b)return;
  try{const d=await api('hist_info');
