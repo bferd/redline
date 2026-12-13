@@ -24,7 +24,8 @@ Every result is verified against its source, and a before and after Compare view
 ### Add job
 - Copy as is or re-encode to HEVC, with a bitrate slider and the projected size.
 - Tracks come pre-selected with a recommendation based on "My TV and amp". You can change any of them, see each audio track's bitrate, and preview a subtitle track before keeping it.
-- Rename tracks by hand or with Suggest names. A setting decides whether names start as the file's own or as suggested names, like "English SDH".
+- Ticking a commentary audio track also ticks the matching commentary subtitle in the same language, and unticking it clears the subtitle again. If a commentary track in your chosen languages is left unticked, Add asks you to confirm.
+- Rename tracks by hand or with Suggest names. A setting decides whether names start as the file's own or as suggested names, like "English SDH". Commentary tracks keep their detail, like "Commentary by director Jane Smith".
 - Add a job by browsing your folders or from the Library. Queued jobs can be edited before they run.
 
 ![Add job](docs/add-job.png)

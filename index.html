@@ -769,7 +769,7 @@ async function doSearch(){const q=$('q').value.trim();if(!q){browse(curPath);ret
 // ---------- job detail ----------
 let P=null,R=null,nameEdited=false,editing=null;
 function trackTable(L,cls){if(!L.length)return '<div class="muted">None</div>';
- return '<table><tr><th></th><th>#</th><th>Lang</th><th>Format</th><th>Title</th>'+(cls=='atrk'?'<th>Bitrate</th>':'')+'<th>Size</th><th>Why</th>'+(cls=='atrk'?'<th>Listen</th>':'<th>Preview</th>')+'</tr>'+L.map(s=>{const w=R.why[s.index]||['',''];return `<tr><td><input type="checkbox" class="${cls}" value="${s.index}" onchange="calc()"></td><td>${s.index}</td><td>${esc(langName(s.lang))}</td><td>${s.type=='audio'?esc(audLabel(s)+(s.comment?' (commentary)':'')+(s.described?' (audio description)':'')):subFmt(s)+esc((s.forced?' (forced)':'')+(s.comment?' (commentary)':'')+(s.described?' (audio description)':''))}</td><td>${cls=='atrk'?`<input type="text" class="atitle" data-i="${s.index}" data-orig="${esc(s.title||'')}" value="${esc(s.title||'')}" placeholder="No name" aria-label="Name for audio track ${s.index}" maxlength="200">`:`<input type="text" class="stitle" data-i="${s.index}" data-orig="${esc(s.title||'')}" value="${esc(s.title||'')}" placeholder="No name" aria-label="Name for subtitle track ${s.index}" maxlength="200">`}</td>${cls=='atrk'?`<td class="abr">${abrTxt(s)}</td>`:''}<td>${s.size?mbs(s.size):''}</td><td class="${w[0]}">${esc(w[1])}</td>${cls=='atrk'?`<td><button class="icon" title="Play about 30 seconds" onclick="playTrack(this,${s.index})">&#9654;</button></td>`:`<td><button onclick="subPrev(${s.index})" title="Shows a few lines of this subtitle track">Preview</button></td>`}</tr>`;}).join('')+'</table>'+(cls=='atrk'?'':subNote(L));}
+ return '<table><tr><th></th><th>#</th><th>Lang</th><th>Format</th><th>Title</th>'+(cls=='atrk'?'<th>Bitrate</th>':'')+'<th>Size</th><th>Why</th>'+(cls=='atrk'?'<th>Listen</th>':'<th>Preview</th>')+'</tr>'+L.map(s=>{const w=R.why[s.index]||['',''];return `<tr><td><input type="checkbox" class="${cls}" value="${s.index}" onchange="commSync(this);calc()"></td><td>${s.index}</td><td>${esc(langName(s.lang))}</td><td>${s.type=='audio'?esc(audLabel(s)+(s.comment?' (commentary)':'')+(s.described?' (audio description)':'')):subFmt(s)+esc((s.forced?' (forced)':'')+(s.comment?' (commentary)':'')+(s.described?' (audio description)':''))}</td><td>${cls=='atrk'?`<input type="text" class="atitle" data-i="${s.index}" data-orig="${esc(s.title||'')}" value="${esc(s.title||'')}" placeholder="No name" aria-label="Name for audio track ${s.index}" maxlength="200">`:`<input type="text" class="stitle" data-i="${s.index}" data-orig="${esc(s.title||'')}" value="${esc(s.title||'')}" placeholder="No name" aria-label="Name for subtitle track ${s.index}" maxlength="200">`}</td>${cls=='atrk'?`<td class="abr">${abrTxt(s)}</td>`:''}<td>${s.size?mbs(s.size):''}</td><td class="${w[0]}">${esc(w[1])}</td>${cls=='atrk'?`<td><button class="icon" title="Play about 30 seconds" onclick="playTrack(this,${s.index})">&#9654;</button></td>`:`<td><button onclick="subPrev(${s.index})" title="Shows a few lines of this subtitle track">Preview</button></td>`}</tr>`;}).join('')+'</table>'+(cls=='atrk'?'':subNote(L));}
 let AU=null,AUbtn=null,AUidx=null,AUlv=null,SPOS=40;
 const clock=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
 function sposUI(){SPOS=+$('spos').value;$('sposv').textContent=clock(P.duration*SPOS/100);}
@@ -841,15 +841,31 @@ function calc(){if(!P)return;const v=P.streams.find(s=>s.type=='video');const en
  $('proj').textContent=gb(size);$('save').textContent=gb(Math.max(0,P.size-size));
  if(!nameEdited){const a=P.streams.find(s=>s.index==ids('atrk')[0]);const hdr=v&&v.transfer=='smpte2084'?' HDR10':'';
   $('oname').value=[baseTitle(P.path),v?resLabel(v)+hdr:'',enc?'HEVC':codecLabel(v&&v.codec),a?audLabel(a):''].filter(Boolean).join(' ')+'.mkv';}}
+function commSync(el){/*redline-fix47*/
+ if(!P||!el.classList.contains('atrk'))return;
+ const a=P.streams.find(s=>s.index==el.value);
+ if(!a||!isComm(a)||!isPref(a.lang))return;
+ const on=P.streams.some(s=>s.type=='audio'&&isComm(s)&&s.lang==a.lang&&(document.querySelector('.atrk[value="'+s.index+'"]')||{}).checked);
+ P.streams.filter(s=>s.type=='subtitle'&&isComm(s)&&s.lang==a.lang).forEach(s=>{const c=document.querySelector('.strk[value="'+s.index+'"]');if(c)c.checked=on;});}
+function commLeft(){if(!P)return [];
+ return P.streams.filter(s=>(s.type=='audio'||s.type=='subtitle')&&isComm(s)&&isPref(s.lang)).filter(s=>{const c=document.querySelector('.'+(s.type=='audio'?'atrk':'strk')+'[value="'+s.index+'"]');return c&&!c.checked;}).map(s=>'#'+s.index+' '+langName(s.lang)+' '+s.type+(s.title?': '+s.title:''));}
 async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
+ const cl=commLeft();if(cl.length&&!confirm('This file has commentary tracks you are not keeping:\n'+cl.join('\n')+'\n\n'+(editing?'Save':'Add')+' it anyway?'))return;
  try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),outname:$('oname').value,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 /*redline-names-js*/
-function suggestName(a){const c=[a.lang&&a.lang!='und'?langName(a.lang):'',audLabel(a)];if(isComm(a))c.push('Commentary');else if(isDesc(a))c.push('Audio Description');return c.filter(Boolean).join(' ');}
+function commText(t,lang){/*redline-fix48*/
+ let x=String(t||'').trim();
+ const ln=lang&&lang!='und'?langName(lang):'';
+ if(ln)x=x.replace(new RegExp('^'+ln.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b[\\s:,-]*','i'),'');
+ x=x.replace(/\(?\bSDH\b\)?/gi,'').replace(/\s{2,}/g,' ');
+ x=x.replace(/^[\s:,-]+|[\s:,-]+$/g,'');
+ return /comment/i.test(x)&&x.length<=100?x.charAt(0).toUpperCase()+x.slice(1):'Commentary';}
+function suggestName(a){const c=[a.lang&&a.lang!='und'?langName(a.lang):'',audLabel(a)];if(isComm(a))c.push(commText(a.title,a.lang));else if(isDesc(a))c.push('Audio Description');return c.filter(Boolean).join(' ');}
 function nameTracks(sug){if(!P)return;document.querySelectorAll('.atitle').forEach(e=>{const a=P.streams.find(s=>s.index==+e.dataset.i);e.value=sug&&a?suggestName(a):e.dataset.orig;});}
-function subSuggest(s){const c=[s.lang&&s.lang!='und'?langName(s.lang):''];if(/\bSDH\b/.test(s.title||''))c.push('SDH');if(isComm(s))c.push('Commentary');const t=c.filter(Boolean).join(' ')||subLabel(s);return s.forced?t+' (forced)':t;}
+function subSuggest(s){const c=[s.lang&&s.lang!='und'?langName(s.lang):''];if(/\bSDH\b/.test(s.title||''))c.push('SDH');if(isComm(s))c.push(commText(s.title,s.lang));const t=c.filter(Boolean).join(' ')||subLabel(s);return s.forced?t+' (forced)':t;}
 function subNames(sug){/*redline-fix28*/if(!P)return;document.querySelectorAll('.stitle').forEach(e=>{const a=P.streams.find(s=>s.index==+e.dataset.i);e.value=sug&&a?subSuggest(a):e.dataset.orig;});}
 function dNames(cls,sug){if(!P)return;document.querySelectorAll('.dtitle').forEach(e=>{const a=P.streams.find(s=>s.index==+e.dataset.i);if(!a||a.type!=(cls=='datrk'?'audio':'subtitle'))return;e.value=sug?(cls=='datrk'?suggestName(a):subSuggest(a)):e.dataset.orig;});}
 function trackTitles(){const o={},on=new Set([...ids('atrk'),...ids('strk')]);document.querySelectorAll('.atitle,.stitle').forEach(e=>{const v=e.value.trim();if(on.has(+e.dataset.i)&&v!==e.dataset.orig)o[e.dataset.i]=v;});return o;}
