@@ -19,6 +19,8 @@ h2 button{font-size:12px;font-weight:normal}
 .qrow .name{flex:1;word-break:break-all}
 .qrow.drag{opacity:.4}.qrow.over{border-color:#3d8fd6}
 .cols{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:14px}
+#addBox.frlib .cols>.card:first-child,#addBox.frlib .ovh label{display:none}
+#addBox.frlib .cols{grid-template-columns:minmax(0,1fr)}
 #browser{max-height:620px;overflow:auto}
 .crumb{color:#5ccfe6;font-size:12px;margin-bottom:6px;word-break:break-all}
 .ent{padding:4px 6px;border-radius:4px;cursor:pointer;word-break:break-all}.ent:hover{background:#263040}
@@ -325,7 +327,7 @@ async function histClear(id,ask){if(ask&&!confirm('Remove this row from the Fini
 async function histRestore(id){try{await api('hist_restore',{id});lastQueue='';}catch(e){alert(e.message)}tick();}
 function ovAsk(n){return !ovDirty(n)||confirm(n=='settings'?'Close settings without saving your changes?':editing?'Close without saving changes to this queued job?':'Close without adding this file to the queue?');}
 function ovDiscard(n){if(n=='cmp'){CMP=null;return;}if(n=='bulk'){BULK=null;return;}if(n=='settings'){SDIRTY=false;loadSettings().catch(()=>{});}else if(n=='add'&&P){editing=null;P=null;$('detail').innerHTML='<span class="muted">Pick a video file on the left.</span>';}}
-function ovShow(n){const el=$(OVN[n]);el.hidden=false;document.body.classList.add('ovopen');
+function ovShow(n){const el=$(OVN[n]);el.hidden=false;document.body.classList.add('ovopen');if(n=='add')el.classList.toggle('frlib',!!LIBBACK);/*redline-fix32*/
  if(RM())el.classList.add('show');else requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('show')));
  el.dispatchEvent(new Event('toggle'));setTimeout(()=>{const sq={add:'#q',lib:'#lq'}[n],x=(sq&&matchMedia('(hover:hover)').matches&&el.querySelector(sq))||el.querySelector('.ovx');if(x&&!el.contains(document.activeElement))x.focus({preventScroll:true});},30);}/*redline-fix16*/
 function ovHide(n){const el=$(OVN[n]);el.classList.remove('show');const done=()=>{if(OV!==n)el.hidden=true;};RM()?done():setTimeout(done,230);el.dispatchEvent(new Event('toggle'));}
@@ -810,7 +812,7 @@ function calc(){if(!P)return;const v=P.streams.find(s=>s.type=='video');const en
   $('oname').value=[baseTitle(P.path),v?resLabel(v)+hdr:'',enc?'HEVC':codecLabel(v&&v.codec),a?audLabel(a):''].filter(Boolean).join(' ')+'.mkv';}}
 async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
  try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),outname:$('oname').value,replace:editing||''});
- const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||!$('stayOpen').checked)ovClose();
+ const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 /*redline-names-js*/
