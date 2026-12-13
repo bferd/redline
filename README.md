@@ -12,6 +12,7 @@ Every result is automatically verified against its source and a before and after
 - Scans a folder and reads every video file with ffprobe. Each file gets a suggestion (Re-encode or Leave it) and the space it would free.
 - The target bitrates and thresholds behind each verdict are settings you can change.
 - Results are saved, so later scans only read files that changed.
+- A Duplicates filter groups files that have the same title and year (or the same season and episode) and about the same length, so you can compare the versions and delete the one you don't need. Files that are only another name for the same file are left out, and how close the lengths must be is a setting.
 - Stale size and bitrate tags that some releases carry are ignored, so a small file is not mistaken for a remux.
 - Recommendations come from what you set in "My TV and amp". You tell Redline what your TV and amp can play, and every verdict and track suggestion is decided from that.
 
@@ -50,7 +51,7 @@ Every result is automatically verified against its source and a before and after
 - Name tracks, preview subtitles, and use the Dialogue Leveler and subtitle search.
 
 ### My TV and amp
-- Select which formats your equipment can play: Dolby Vision, Dolby Digital, Dolby Digital Plus, TrueHD, Atmos, DTS, DTS-HD MA and DTS:X.
+- Select which formats your equipment can play: Dolby Vision, Dolby Digital, Dolby Digital Plus, TrueHD, Atmos, DTS, DTS-HD High Resolution, DTS-HD MA and DTS:X.
 - Suggestions then keep only what is best for your setup.
 
 ### Queue
@@ -113,7 +114,7 @@ Redline has no login of its own. Keep it contained to your own internal network 
 
 - **Restarting the container stops a running encode, and it starts again from 0 percent.** The queue itself is kept in `/config` and survives restarts.
 - Files are written next to the original as `<name>.mkv.redline-partial` and renamed when the check passes. Redline never overwrites an existing file.
-- **Delete original** is off by default and always asks twice.
+- **Allow deleting** is off by default, and every delete asks twice.
 - Subtitle search needs a free OpenSubtitles API key (Settings > Subtitles). ffsubsync is included in the image. To leave it out and make the image smaller, build with `--build-arg INSTALL_FFSUBSYNC=0`.
 - The container runs as root so it can use the GPU device and write beside your files. If you run it as another user, that user needs access to `/dev/dri`, `/config` and the media folder.
 - A GPU that is busy with other work (Plex or Jellyfin transcoding) will slow encodes down.

@@ -819,6 +819,64 @@ def hist_cmp(jid):  # redline-fix39: both files side by side for a finished job
     return {'orig': orig, 'new': new, 'note': note, 'mode': e.get('mode'), 'disc': bool(e.get('disc')),
             'kept_a': ka if isinstance(ka, list) else None, 'kept_s': ks if isinstance(ks, list) else None}
 
+def dup_ids(paths):  # redline-fix40: which of these names are really the same file (hardlinks, symlinks)
+    if not isinstance(paths, list) or len(paths) > 5000:
+        raise ValueError('bad list')
+    s = load_settings()
+    out = {}
+    for p in paths:
+        try:
+            st = os.stat(safe(str(p), s))
+            out[p] = '%d:%d' % (st.st_dev, st.st_ino)
+        except (OSError, ValueError):
+            pass
+    return {'ids': out}
+
+def lib_delete(path, keep):  # redline-fix40: delete one copy of a duplicate, only while another copy stays
+    s = load_settings()
+    if not s['delete_original_enabled']:
+        raise ValueError('deleting is turned off in Settings')
+    path, keep = safe(str(path), s), safe(str(keep), s)
+    root = lib_root(s).rstrip('/') + '/'
+    if not path.startswith(root) or not keep.startswith(root):
+        raise ValueError('only files in the library folder can be deleted here')
+    if path == keep:
+        raise ValueError('that is the same file')
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+    if path not in cache or keep not in cache:
+        raise ValueError('the file is not in the Library, press Scan library first')
+    if not os.path.isfile(path) or not os.path.isfile(keep):
+        raise ValueError('a file is missing, press Scan library')
+    a, b = os.stat(path), os.stat(keep)
+    if (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino):
+        raise ValueError('both names are the same file, nothing was deleted')
+    busy = set()
+    for j in list_jobs():
+        jj = read_json(job_path(j), {}) or {}
+        busy.update([jj.get('input'), jj.get('output')])
+    if path in busy or keep in busy:
+        raise ValueError('a queued or running job is using one of these files')
+    os.remove(path)
+    entries = history()
+    changed = False
+    for e in entries:
+        if e.get('in') == path and not e.get('original_deleted'):
+            e['original_deleted'] = True
+            changed = True
+            cmp_drop(e.get('id'))
+        if e.get('out') == path and not e.get('out_deleted'):
+            e['out_deleted'] = True
+            changed = True
+            cmp_drop(e.get('id'))
+    if changed:
+        history_write(entries)
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+        if cache.pop(path, None) is not None:
+            write_json(LIBRARY, cache)
+    return {'ok': True}
+
 def hist_info():  # redline-fix35
     def size(p):
         try:
@@ -2650,6 +2708,8 @@ class H(BaseHTTPRequestHandler):
                 '/delete_original': lambda: delete_original(r.get('id', ''), bool(r.get('accept'))),
                 '/delete_output': lambda: delete_output(r.get('id', '')),
                 '/delete_originals': lambda: delete_originals(r.get('ids')),
+                '/lib_delete': lambda: lib_delete(r.get('path', ''), r.get('keep', '')),
+                '/dup_ids': lambda: dup_ids(r.get('paths')),
                 '/settings': lambda: save_settings_from(r, self.client_address[0]),
                 '/scan': scan_start,
                 '/scan_stop': scan_stop,

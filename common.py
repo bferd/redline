@@ -40,6 +40,7 @@ DEFAULTS = {
     'drive_retry': 30,
     'delete_original_enabled': False,
     'finished_autoclear': True,  # redline-fix14
+    'dup_runtime_secs': 120,  # redline-fix40
     'play_dv': True,  # redline-fix25: what the TV and amp can play (all on keeps the old behavior)
     'play_ac3': True,
     'play_eac3': True,
@@ -47,6 +48,7 @@ DEFAULTS = {
     'play_atmos': True,
     'play_dts': True,
     'play_dtshd': True,
+    'play_dtshd_hr': True,  # redline-fix40
     'play_dtsx': True,
     'library_dir': '',
     'notify_urls': '',
@@ -342,6 +344,7 @@ def save_settings(new):
     num('stall_seconds', 5, 3600, int)
     num('drive_timeout', 2, 120, int)
     num('drive_retry', 5, 3600, int)
+    num('dup_runtime_secs', 0, 3600, int)  # redline-fix40
     langs = ','.join(x.strip().lower() for x in str(new.get('languages', s['languages'])).split(',') if x.strip())
     if not langs or not re.fullmatch(r'[a-z,\-]+', langs):
         raise ValueError('languages must be a comma separated list of codes like eng,en')
@@ -351,7 +354,7 @@ def save_settings(new):
     hhmm('quiet_end')
     out['delete_original_enabled'] = bool(new.get('delete_original_enabled', s['delete_original_enabled']))
     out['finished_autoclear'] = bool(new.get('finished_autoclear', s['finished_autoclear']))  # redline-fix14
-    for k in ('play_dv', 'play_ac3', 'play_eac3', 'play_truehd', 'play_atmos', 'play_dts', 'play_dtshd', 'play_dtsx'):  # redline-fix25
+    for k in ('play_dv', 'play_ac3', 'play_eac3', 'play_truehd', 'play_atmos', 'play_dts', 'play_dtshd', 'play_dtshd_hr', 'play_dtsx'):  # redline-fix25
         out[k] = bool(new.get(k, s[k]))
     lib = str(new.get('library_dir', s['library_dir'])).strip().rstrip('/')
     if lib and not os.path.isabs(lib):

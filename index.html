@@ -292,7 +292,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div id="libBox" class="ovl" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div class="ovp"><div class="ovh"><h2 id="libT">Library</h2><button class="icon ovx" title="Close" aria-label="Close" onclick="ovClose()">&#10005;</button></div><div class="ovb"><div class="card">
 <div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><span id="scanst" class="muted"></span></div>
 <div class="bar" id="scanbarw" style="display:none"><div class="fill" id="scanbar" style="width:0%"></div></div>
-<div class="lctl"><select id="lf" onchange="renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select>
+<div class="lctl"><select id="lf" onchange="renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select>
 <input type="text" id="lq" placeholder="Filter by name..." oninput="renderLib()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" style="flex:1;min-width:160px"></div>
 <div id="libsum" class="muted"></div><div id="libtable" class="muted">Not loaded yet.</div></div></div></div></div>
 
@@ -661,12 +661,12 @@ const isComm=s=>/comment/i.test(s.title||'');
 const isDesc=s=>/descri|audio desc|\bAD\b/i.test(s.title||'');
 const LOSSLESS=a=>a.codec=='truehd'||a.codec=='flac'||(a.codec||'').startsWith('pcm')||(a.codec=='dts'&&/MA/.test(a.profile||''));
 const playOK=k=>S[k]!==false;/*redline-fix25*/
-const CANPLAY=a=>{const c=a.codec||'',p=a.profile||'';return c=='truehd'?playOK('play_truehd'):c=='ac3'?playOK('play_ac3'):c=='eac3'?playOK('play_eac3'):c=='dts'?(/-HD|DTS:X/.test(p)?playOK('play_dtshd')||playOK('play_dts'):playOK('play_dts')):true;};
-const DTSCORE=a=>a.codec=='dts'&&/-HD|DTS:X/.test(a.profile||'')&&!playOK('play_dtshd');
+const CANPLAY=a=>{const c=a.codec||'',p=a.profile||'';return c=='truehd'?playOK('play_truehd'):c=='ac3'?playOK('play_ac3'):c=='eac3'?playOK('play_eac3'):c=='dts'?(/HRA/.test(p)?playOK('play_dtshd_hr')||playOK('play_dts'):/-HD|DTS:X/.test(p)?playOK('play_dtshd')||playOK('play_dts'):playOK('play_dts')):true;};
+const DTSCORE=a=>a.codec=='dts'&&/-HD|DTS:X/.test(a.profile||'')&&!playOK(/HRA/.test(a.profile||'')?'play_dtshd_hr':'play_dtshd');
 const LL=a=>LOSSLESS(a)&&!DTSCORE(a)&&!(a.codec=='truehd'&&!playOK('play_truehd'));
 const chE=a=>DTSCORE(a)?Math.min(a.channels||0,6):(a.channels||0);
 const chLabel=n=>({1:'1.0',2:'2.0',6:'5.1',7:'6.1',8:'7.1'}[n]||(n?n+'ch':''));
-function fmtA(a){const p=a.profile||'';let c={truehd:'TrueHD',dts:'DTS',eac3:'DDP',ac3:'DD',aac:'AAC',flac:'FLAC',opus:'Opus',mp3:'MP3'}[a.codec]||(a.codec||'').toUpperCase();if(a.codec=='dts'&&/MA/.test(p))c='DTS-HD MA';if(/Atmos/i.test(p))c+=' Atmos';if(/DTS:X/i.test(p))c+=' DTS:X';if((a.codec||'').startsWith('pcm'))c='PCM';return c;}
+function fmtA(a){const p=a.profile||'';let c={truehd:'TrueHD',dts:'DTS',eac3:'DDP',ac3:'DD',aac:'AAC',flac:'FLAC',opus:'Opus',mp3:'MP3'}[a.codec]||(a.codec||'').toUpperCase();if(a.codec=='dts'&&/MA/.test(p))c='DTS-HD MA';if(a.codec=='dts'&&/HRA/.test(p))c='DTS-HD HRA';if(/Atmos/i.test(p))c+=' Atmos';if(/DTS:X/i.test(p))c+=' DTS:X';if((a.codec||'').startsWith('pcm'))c='PCM';return c;}
 const audLabel=a=>fmtA(a)+' '+chLabel(a.channels);
 /*redline-fix26*/const abrKb=s=>s.bitrate?s.bitrate/1000:(s.size&&P&&P.duration?s.size*8/P.duration/1000:0);
 const abrTxt=s=>{const k=abrKb(s);return k?Math.round(k).toLocaleString('en-US')+' kb/s':'';};
@@ -1132,24 +1132,26 @@ async function loadLib(){$('libtable').innerHTML='Loading...';
   const kind=R.verdict[1]=='Re-encode'?'encode':R.verdict[1]=='Leave it'?'leave':'remux';
   const k=LIB.kept&&LIB.kept[f.path];if(k)return {f,P,R,v,kind:'kept',k,saves:Math.max(0,k.saved||0)};
   return {f,P,R,v,kind,dn:LIB.done&&LIB.done[f.path],saves:kind=='leave'?0:Math.max(0,P.size-estimate(P,R.video,R.bitrate,R.audio,R.subs))};});
+ await markDups();
  renderLib();}
 function renderLib(){if(!LIB)return;
- const fv=$('lf').value,q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
+ const fv=$('lf').value,DUPV=fv=='dups',q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
  const queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
- let rows=LROWS.filter(r=>(fv=='all'||/*redline-fix36*/(fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
- {const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
+ let rows=LROWS.filter(r=>(fv=='all'||/*redline-fix36*/(fv=='dups'?r.dg!=null:fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
+ if(DUPV)rows.sort((a,b)=>a.dg-b.dg||(b.f.size||0)-(a.f.size||0));else{const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
  const tot=LROWS.reduce((t,r)=>t+r.f.size,0),worth=LROWS.filter(r=>r.kind=='encode'||r.kind=='remux'||r.kind=='kept');
  $('libsum').textContent=`${LROWS.length} files, ${(tot/1e12).toFixed(2)} TB in ${LIB.root}. Worth doing: ${worth.length} files, about ${(worth.reduce((t,r)=>t+r.saves,0)/1e12).toFixed(2)} TB to save.`;
+ if(DUPV)$('libsum').textContent=DUPS.length+' groups, '+LROWS.filter(r=>r.dg!=null).length+' files with the same title and about the same length. Nothing is deleted unless you press Delete on a file.';
  if(!rows.length){$('libtable').className='muted';$('libtable').innerHTML=LROWS.length?'No files match':'No files yet. Press Scan library.';return;}
  $('libtable').className='';const lsc=$('libtable').scrollTop;
  const shown=rows.slice(0,300);window.LSHOWN=shown;
  $('libtable').innerHTML='<table><tr>'+LCOLS.map(([k,n])=>`<th class="srt" tabindex="0" role="button" aria-sort="${LSORT.k==k?(LSORT.d>0?'ascending':'descending'):'none'}" title="Sort by ${n.toLowerCase()}" onclick="libSort('${k}')" onkeydown="if(event.key=='Enter'||event.key==' '){event.preventDefault();libSort('${k}')}">${n}${LSORT.k==k?(LSORT.d>0?' &#9650;':' &#9660;'):''}</th>`).join('')+'<th></th></tr>'+shown.map((r,i)=>{
   const f=r.f,rel=f.path.startsWith(LIB.root+'/')?f.path.slice(LIB.root.length+1):f.path;
   const vid=r.v?[resLabel(r.v),codecLabel(r.v.codec),r.v.dv?'DV':r.v.transfer=='smpte2084'?'HDR10':''].filter(Boolean).join(' '):'';
-  const badge=r.kind=='kept'?'<span class="badge warn">'+keptLabel(r)+'</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`+(r.dn?libDone(r):'');
-  const act=queued.has(f.path)?'<span class="badge info">Queued</span>':r.kind=='kept'?`<div class="failact"><button onclick="cmpOpen(LSHOWN[${i}].k.id)">Compare</button>${ST&&ST.delete_enabled&&r.k.verified?`<button class="danger" onclick="libDel(${i})">Delete original</button>`:''}</div>`:r.kind=='error'?'':`<button onclick="openLib(${i})">Open</button>`;
+  const badge=DUPV?dupBadge(r):r.kind=='kept'?'<span class="badge warn">'+keptLabel(r)+'</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`+(r.dn?libDone(r):'');
+  const act=DUPV&&!queued.has(f.path)?dupAct(r,i):queued.has(f.path)?'<span class="badge info">Queued</span>':r.kind=='kept'?`<div class="failact"><button onclick="cmpOpen(LSHOWN[${i}].k.id)">Compare</button>${ST&&ST.delete_enabled&&r.k.verified?`<button class="danger" onclick="libDel(${i})">Delete original</button>`:''}</div>`:r.kind=='error'?'':`<button onclick="openLib(${i})">Open</button>`;
   const op=LOPEN.has(f.path);
-  return `<tr><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div></td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
+  return `<tr><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div>${DUPV?`<div class="muted">Group ${r.dg+1} of ${DUPS.length}</div>`:''}</td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
 function libExp(b,i){const r=LSHOWN[i],p=r.f.path,tr=b.closest('tr'),nx=tr.nextElementSibling;
  if(LOPEN.has(p)){LOPEN.delete(p);if(nx&&nx.classList.contains('lx'))nx.remove();b.innerHTML='&#9662;';b.title='Show details';}
  else{LOPEN.add(p);tr.insertAdjacentHTML('afterend',libDetail(r));b.innerHTML='&#9652;';b.title='Hide details';}}
@@ -1169,6 +1171,35 @@ function libDetail(r){const f=r.f,P=r.P;
  <div class="k" style="margin-top:8px">Audio</div>${list(A)}<div class="k">Subtitles</div>${list(T)}
  <div class="k">Recommendation</div><ul>${r.R.notes.map(n=>`<li class="${n[0]}">${esc(n[1])}</li>`).join('')}</ul></td></tr>`;}
 function libDel(i){const r=LSHOWN[i];delOrig(r.k.id,r.f.path);}
+/*redline-fix40*/
+let DUPS=[];
+const DNOISE=/\b(2160p|1080p|720p|576p|480p|4k|uhd|bluray|blu ray|bdrip|brrip|dvdrip|web dl|webdl|webrip|remux|hdr10|hdr|dv|dovi|x264|x265|h 264|h 265|hevc|avc|aac|ac3|eac3|dts|dts hd|truehd|atmos|10bit|proper|repack|extended|unrated|imax)\b/g;
+const dupNorm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(DNOISE,' ').replace(/\s+/g,' ').trim();
+function dupOne(n){const raw=n.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').replace(/[._]+/g,' ');
+ const m=raw.match(/^(.*?)\bs(\d{1,2}) ?e(\d{1,3})\b/i)||raw.match(/^(.*?)\b(\d{1,2})x(\d{2,3})\b/i);
+ if(m){const t=dupNorm(m[1]);return t?'tv|'+t+'|'+(+m[2])+'x'+(+m[3]):null;}
+ const ys=[...raw.matchAll(/\b((?:19|20)\d\d)\b/g)];
+ if(!ys.length)return null;
+ const y=ys[ys.length-1],t=dupNorm(raw.slice(0,y.index));
+ return t?'mv|'+t+'|'+y[1]:null;}
+const dupKey=p=>dupOne(fname(p).replace(/\.[^.]*$/,''))||dupOne(p.split('/').slice(-2,-1)[0]||'');
+async function markDups(){DUPS=[];LROWS.forEach(r=>{delete r.dg;});
+ const tol=S&&S.dup_runtime_secs!=null?+S.dup_runtime_secs:120,by={};
+ LROWS.forEach(r=>{if(r.f.error||!r.f.duration)return;const k=dupKey(r.f.path);if(k)(by[k]=by[k]||[]).push(r);});
+ let cl=[];
+ Object.keys(by).sort().forEach(k=>{const a=by[k].sort((x,y)=>x.f.duration-y.f.duration);let cur=[a[0]];
+  for(let i=1;i<a.length;i++){if(a[i].f.duration-cur[cur.length-1].f.duration<=tol)cur.push(a[i]);else{if(cur.length>1)cl.push(cur);cur=[a[i]];}}
+  if(cur.length>1)cl.push(cur);});
+ if(cl.length){let ids={};try{ids=(await api('dup_ids',{paths:cl.flat().map(r=>r.f.path)})).ids||{};}catch(e){}
+  cl=cl.map(c=>{const seen=new Set();return c.filter(r=>{const id=ids[r.f.path];if(!id)return true;if(seen.has(id))return false;seen.add(id);return true;});}).filter(c=>c.length>1);}
+ cl.forEach((c,i)=>c.forEach(r=>{r.dg=i;}));DUPS=cl;
+ const o=document.querySelector('#lf option[value=dups]');if(o)o.textContent='Duplicates ('+DUPS.length+(DUPS.length==1?' group)':' groups)');}
+const dupBadge=r=>'<span class="badge warn" title="Same title and about the same length as another file in this group">Duplicate</span>'+(r.dn?'<div class="muted">Made by Redline</div>':'')+(r.kind=='kept'?'<div class="muted">'+keptLabel(r)+'</div>':'');
+const dupAct=(r,i)=>ST&&ST.delete_enabled?`<button class="danger" onclick="libDelDup(${i})">Delete</button>`:'';
+async function libDelDup(i){const r=LSHOWN[i],o=(DUPS[r.dg]||[]).find(x=>x!==r);if(!o)return;
+ if(!confirm('Delete this file?\n\n'+delName(r.f.path)+'\n\nThe other copy stays: '+delName(o.f.path)))return;
+ if(!confirm("Are you sure you're sure? This permanently deletes:\n\n"+delName(r.f.path)))return;
+ try{await api('lib_delete',{path:r.f.path,keep:o.f.path});}catch(e){alert(e.message)}loadLib();tick();}
 var LIBBACK=false;function openLib(i){LIBBACK=true;openFile(LSHOWN[i].f.path);}/*redline-fix21*/
 function scanUI(sc){if(!sc)return;
  $('scanBtn').textContent=sc.running?'Stop scan':'Scan library';
@@ -1203,7 +1234,7 @@ const FIELDS=[
  ['drive_timeout','number','Drive check timeout (seconds)','How long to wait for a drive to answer before treating it as offline.'],
  ['drive_retry','number','Drive retry interval (seconds)','How often to check again while waiting for a drive.'],
  ['library_dir','text','Library folder','Folder the library scan reads, including subfolders. Blank means the start folder.'],
- ['delete_original_enabled','check','Allow deleting originals','Adds a Delete original button to verified jobs in the Finished list. Clicking it asks you to confirm twice before the original is deleted.'],
+ ['delete_original_enabled','check','Allow deleting','Adds a Delete button to duplicates found in the Library and to verified jobs in the Finished list. Clicking it asks you to confirm twice before the file is deleted.'],
  ['finished_autoclear','check','Remove a job from the Finished list when its original is deleted','The Totals are kept separately and are not affected. Any row can also be removed on its own with Clear.'],
  ['play_dv','check','My TV plays Dolby Vision','Ticked: Dolby Vision files are kept as they are, so the layer is not lost. Not ticked: they are judged like any other HDR file and can be re-encoded.'],
  ['play_ac3','check','Dolby Digital (AC-3)','Tick the audio your amp can play. Tracks in other formats are not suggested when something else plays.'],
@@ -1212,6 +1243,7 @@ const FIELDS=[
  ['play_atmos','check','Dolby Atmos','Counts as a plus when picking a track. It needs TrueHD or Digital Plus above.'],
  ['play_dts','check','DTS','A DTS-HD MA track also plays as plain DTS, using the DTS core inside it.'],
  ['play_dtshd','check','DTS-HD Master Audio',''],
+ ['play_dtshd_hr','check','DTS-HD High Resolution Audio','A lossy DTS-HD track. If this is not ticked and DTS is, the DTS core inside it is used.'],
  ['play_dtsx','check','DTS:X','Counts as a plus when picking a track.'],
  ['audio_names','choice','Audio track names','Starting names for kept audio tracks in Add job. You can edit each name before adding the job.',[['source','Keep the names from the file'],['suggest','Suggested, like "English TrueHD Atmos 7.1"']]],
  ['level_preset','choice','Strength','Starting strength in Add job. Light, Medium and Strong are fixed; Custom shows five more values.',[['light','Light'],['medium','Medium'],['strong','Strong'],['custom','Custom']]],
@@ -1229,7 +1261,7 @@ const FIELDS=[
  ['subs_pass','secret','OpenSubtitles password','Kept in settings.json on this machine and only sent to OpenSubtitles.'],
  ['subs_langs','text','Subtitle languages','OpenSubtitles codes to search, comma separated, for example en or en,fr,pt-br.'],
  ['subs_tool','text','ffsubsync command','Checks subtitle timing against the film\'s audio. A command on the PATH or a full path.'],
- ['notify_urls','textarea','Apprise URLs','One per line. Any service Apprise supports, for example mailtos://, ntfy://, discord://, tgram://. For a webhook use json://host/path (or hassios:// for Home Assistant). See github.com/caronc/apprise/wiki. Live status for sensors is at /ha.']/*redline-fix10*/,
+ ['notify_urls','textarea','Apprise URLs','One per line. Any service Apprise supports, for example mailtos://, ntfy://, discord://, tgram://. For a webhook use json://host/path (or hassios:// for Home Assistant). See github.com/caronc/apprise/wiki. Live status for sensors is at /rest.']/*redline-fix10*/,
  ['notify_started','check','Notify when a job starts','Needs the runner restarted once after the update.'],
  ['notify_done','check','Notify when a job finishes',''],
  ['notify_failed','check','Notify when a job fails or the queue stops',''],
@@ -1237,6 +1269,7 @@ const FIELDS=[
  ['logout_url','text','Logout URL','Shown as a Log out link next to "Signed in as" when a sign-in proxy passes your user name. Blank hides the link.'],
  ['allowed_clients','text','Allowed clients','Networks or addresses that may open Redline, comma separated, for example 192.168.0.0/24, 10.0.0.5. Blank allows everyone. Others get an error page. If you lock yourself out, clear allowed_clients in settings.json and restart redline.service.'],
  ['listen_address','text','Listen address','Address the page listens on. 0.0.0.0 means every network interface. Takes effect after redline.service restarts.'],
+ ['dup_runtime_secs','number','Duplicate runtime match (seconds)','Files with the same title count as duplicates when their lengths differ by no more than this.'],
  ['totals_view','choice','Show totals for','Click the button next to Totals to switch for now.',[['all','All time'],['run','This run']]],
  ['totals_freed','check','Show Freed',''],
  ['totals_ready','check','Show Ready to free',''],
@@ -1244,15 +1277,15 @@ const FIELDS=[
  ['totals_time','check','Show Encode time',''],
 ];
 const SECS=[
- ['files','Files and folders',true,['media_root','start_dir','library_dir']],
+ ['files','Files and folders',true,['media_root','start_dir']],
  ['encode','Encoding',true,['vaapi_device','target_2160','target_1080','target_720','remux_factor','old_codec_factor','min_savings_gb']],
  ['queue','Queue and drives',true,['quiet_enabled','quiet_start','quiet_end','stall_seconds','drive_timeout','drive_retry']],
  ['tracks','Tracks',true,['languages','audio_names']],
- ['gear','My TV and amp',true,['play_dv','play_ac3','play_eac3','play_truehd','play_atmos','play_dts','play_dtshd','play_dtsx']],
+ ['gear','My TV and amp',true,['play_dv','play_ac3','play_eac3','play_truehd','play_atmos','play_dts','play_dtshd','play_dtshd_hr','play_dtsx']],
  ['level','Dialogue Leveler',false,['level_preset','level_target','level_lufs','level_eac3','level_aac','level_center','level_threshold','level_ratio','level_attack','level_release']],
  ['subs','Subtitles',false,['subs_key','subs_user','subs_pass','subs_langs','subs_tool']],
  ['notify','Notifications',false,['notify_urls','notify_started','notify_done','notify_failed','notify_queue']],
- ['fin','Finished list and totals',false,['delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],
+ ['fin','Library and Finished Tasks',false,['library_dir','dup_runtime_secs','delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],
  ['access','Access',false,['logout_url','allowed_clients','listen_address']],
 ];
 // a field shows only when its rule holds: "key" = box ticked, "key=value" = equals, "key*" = not empty
@@ -1275,10 +1308,9 @@ async function loadSettings(){
   else inp=`<input type="${t}" id="s_${k}" value="${esc(S[k])}" ${t=='number'?'step="any"':''}>`;
   return `<div class="sf${SWIDE.includes(k)?' wide':''}"${SDEP[k]?` data-dep="${SDEP[k]}"`:''}>${t=='check'?'':`<label for="s_${k}">${esc(l)}</label>`}${inp}${h?`<div class="help">${esc(h)}</div>`:''}</div>`;};
  $('settings').innerHTML=`<div class="muted">ffmpeg: ${d.ffmpeg?'<span class="ok">found</span>':'<span class="bad">not found (nothing can run)</span>'} &middot; ffprobe: ${d.ffprobe?'<span class="ok">found</span>':'<span class="bad">not found (files cannot be read or added)</span>'} &middot; apprise: ${d.apprise?'<span class="ok">found</span>':'<span class="warn">not found (notifications will not be sent)</span>'} &middot; mkvpropedit: ${d.mkvpropedit?'<span class="ok">found</span>':'<span class="warn">not found (bitrate tags will not be refreshed)</span>'} &middot; ffsubsync: ${d.ffsubsync?'<span class="ok">found</span>':'<span class="warn">not found (subtitle timing will not be checked)</span>'} &middot; GPU in use: ${!d.device_in_use?'<span class="bad">none found (re-encode jobs cannot run, copy jobs still can)</span>':d.device_ok?'<span class="ok">'+esc(d.device_name)+'</span> ('+esc(d.device_in_use)+', VAAPI)':'<span class="bad">'+esc(d.device_in_use)+' does not exist (re-encode jobs cannot run)</span>'}</div>
- ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}</div></details>`).join('')}
- <details class="ssec" ${SOPEN.hist?'open':''} ontoggle="SOPEN.hist=this.open;if(this.open)histLoad()"><summary>History and saved jobs</summary><div class="sfields"><div id="hbody" class="sf wide muted">Loading...</div></div></details>
- <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
- $('settings').oninput=$('settings').onchange=sDeps;sDeps();}
+ ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open${id=='fin'?';if(this.open)histLoad()':''}"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}${id=='fin'?'<div id="hbody" class="sf wide muted">Loading...</div>':''}</div></details>`).join('')}
+  <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
+ $('settings').oninput=$('settings').onchange=sDeps;sDeps();if(SOPEN.fin)histLoad();}
 const fmtB=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';/*redline-fix35*/
 async function histLoad(){const b=$('hbody');if(!b)return;
  try{const d=await api('hist_info');
