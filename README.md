@@ -14,6 +14,7 @@ Every result is automatically verified against its source and a before and after
 - Results are saved, so later scans only read files that changed.
 - A Duplicates filter groups files with the same title and year (or season and episode) and about the same length. Different editions, extras and featurettes are left out, and the length tolerance is a setting.
 - Compare shows a duplicate group side by side. You can keep the files, set an edition so Plex lists them separately (the file and its subtitles are renamed to `Name (Year) {edition-X}.ext`), or delete one copy if **Allow deleting** is on.
+- A checkbox hides files already done in Redline. It switches off when you change the filter.
 - Stale size and bitrate tags that some releases carry are ignored, so a small file is not mistaken for a remux.
 - Recommendations come from what you set in "My TV and amp". You tell Redline what your TV and amp can play, and every verdict and track suggestion is decided from that.
 

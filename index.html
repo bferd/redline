@@ -292,7 +292,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div id="libBox" class="ovl" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div class="ovp"><div class="ovh"><h2 id="libT">Library</h2><button class="icon ovx" title="Close" aria-label="Close" onclick="ovClose()">&#10005;</button></div><div class="ovb"><div class="card">
 <div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><span id="scanst" class="muted"></span></div>
 <div class="bar" id="scanbarw" style="display:none"><div class="fill" id="scanbar" style="width:0%"></div></div>
-<div class="lctl"><select id="lf" onchange="renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select>
+<div class="lctl"><select id="lf" onchange="$('lhd').checked=false;renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select><label class="chk" id="lhl" style="margin-left:10px;white-space:nowrap"><input type="checkbox" id="lhd" onchange="renderLib()"> Hide files done in Redline</label>
 <input type="text" id="lq" placeholder="Filter by name..." oninput="renderLib()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" style="flex:1;min-width:160px"></div>
 <div id="libsum" class="muted"></div><div id="libtable" class="muted">Not loaded yet.</div></div></div></div></div>
 
@@ -1137,9 +1137,10 @@ async function loadLib(){$('libtable').innerHTML='Loading...';
  await markDups();
  renderLib();}
 function renderLib(){if(!LIB)return;
+ /*redline-fix43*/$('lhl').style.display=['done','kept'].includes($('lf').value)?'none':'';
  const fv=$('lf').value,DUPV=fv=='dups',q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
  const queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
- let rows=LROWS.filter(r=>(fv=='all'||/*redline-fix36*/(fv=='dups'?r.dg!=null:fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
+ let rows=LROWS.filter(r=>/*redline-fix42*/!($('lhd').checked&&(r.dn||r.kind=='kept'))&&(fv=='all'||/*redline-fix36*/(fv=='dups'?r.dg!=null:fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
  if(DUPV)rows.sort((a,b)=>a.dg-b.dg||(b.f.size||0)-(a.f.size||0));else{const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
  const tot=LROWS.reduce((t,r)=>t+r.f.size,0),worth=LROWS.filter(r=>r.kind=='encode'||r.kind=='remux'||r.kind=='kept');
  $('libsum').textContent=`${LROWS.length} files, ${(tot/1e12).toFixed(2)} TB in ${LIB.root}. Worth doing: ${worth.length} files, about ${(worth.reduce((t,r)=>t+r.saves,0)/1e12).toFixed(2)} TB to save.`;
