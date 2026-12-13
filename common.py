@@ -65,6 +65,7 @@ DEFAULTS = {
     'totals_time': True,
     'totals_view': 'all',
     'audio_names': 'source',
+    'subs_names': 'source',  # redline-fix41
     'level_preset': 'medium',
     'level_target': 'standard',
     'level_lufs': -20.0,
@@ -386,6 +387,7 @@ def save_settings(new):
     if len(out['subs_tool']) > 300 or any(ord(c) < 32 for c in out['subs_tool']):
         raise ValueError('ffsubsync command must be one line')
     out['audio_names'] = 'suggest' if new.get('audio_names', s['audio_names']) == 'suggest' else 'source'
+    out['subs_names'] = 'suggest' if new.get('subs_names', s['subs_names']) == 'suggest' else 'source'  # redline-fix41
     v = new.get('level_preset', s['level_preset'])
     out['level_preset'] = v if v in ('light', 'medium', 'strong', 'custom') else 'medium'
     v = new.get('level_target', s['level_target'])

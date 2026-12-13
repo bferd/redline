@@ -12,7 +12,8 @@ Every result is automatically verified against its source and a before and after
 - Scans a folder and reads every video file with ffprobe. Each file gets a suggestion (Re-encode or Leave it) and the space it would free.
 - The target bitrates and thresholds behind each verdict are settings you can change.
 - Results are saved, so later scans only read files that changed.
-- A Duplicates filter groups files that have the same title and year (or the same season and episode) and about the same length, so you can compare the versions and delete the one you don't need. Files that are only another name for the same file are left out, and how close the lengths must be is a setting.
+- A Duplicates filter groups files with the same title and year (or season and episode) and about the same length. Different editions, extras and featurettes are left out, and the length tolerance is a setting.
+- Compare shows a duplicate group side by side. You can keep the files, set an edition so Plex lists them separately (the file and its subtitles are renamed to `Name (Year) {edition-X}.ext`), or delete one copy if **Allow deleting** is on.
 - Stale size and bitrate tags that some releases carry are ignored, so a small file is not mistaken for a remux.
 - Recommendations come from what you set in "My TV and amp". You tell Redline what your TV and amp can play, and every verdict and track suggestion is decided from that.
 
@@ -20,6 +21,7 @@ Every result is automatically verified against its source and a before and after
 - Select Copy as is or Re-encode to HEVC, with a bitrate slider and the projected size.
 - Audio and subtitle tracks come pre-selected with a recommendation for each, based on the settings you choose for your media centre's capabilities. You can change any of them.
 - Rename tracks by hand or with Suggest names, and see the bitrate of each audio track.
+- Settings decide whether audio and subtitle names start as the file's own names or as suggested names, like "English SDH". You can edit each name before adding the job.
 - Preview a subtitle track before keeping it.
 - Add a job by browsing your folders, or straight from the Library by opening a file.
 - Edit a queued job before it runs.

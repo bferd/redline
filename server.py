@@ -152,7 +152,7 @@ def library():
         if e.get('result') == 'ok' and o and o in cache and not e.get('out_deleted') and o != e.get('in'):
             j = read_json(os.path.join(QUEUE, 'done', str(e.get('id')) + '.json'), None) or {}
             done[o] = {'id': e.get('id'), 'finished': e.get('finished'), 'by': j.get('by')}
-    return {'root': root, 'files': files, 'kept': kept, 'done': done}
+    return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, [])}
 
 def notify_test(r):
     ok, msg = notify(r.get('urls', ''), 'Redline test', 'Test notification from Redline on %s.' % socket.gethostname())
@@ -818,6 +818,112 @@ def hist_cmp(jid):  # redline-fix39: both files side by side for a finished job
     ka, ks = job.get('audio'), job.get('subs')
     return {'orig': orig, 'new': new, 'note': note, 'mode': e.get('mode'), 'disc': bool(e.get('disc')),
             'kept_a': ka if isinstance(ka, list) else None, 'kept_s': ks if isinstance(ks, list) else None}
+
+DUPKEEP = os.path.join(STATE, 'dup_keep.json')  # redline-fix41: duplicate groups the user chose to keep
+
+def dup_keep(paths):
+    if not isinstance(paths, list) or not 2 <= len(paths) <= 200 or not all(isinstance(p, str) for p in paths):
+        raise ValueError('bad list')
+    ps = sorted(set(paths))
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+    if not all(p in cache for p in ps):
+        raise ValueError('a file is not in the Library, press Scan library first')
+    cur = read_json(DUPKEEP, [])
+    if ps not in cur:
+        cur.append(ps)
+    write_json(DUPKEEP, cur[-5000:])
+    return {'ok': True}
+
+def dup_keep_reset():
+    write_json(DUPKEEP, [])
+    return {'ok': True}
+
+def lib_busy():
+    busy = set()
+    for j in list_jobs():
+        jj = read_json(job_path(j), {}) or {}
+        busy.update([jj.get('input'), jj.get('output')])
+    return busy
+
+EDITION_TAG = re.compile(r'\s*\{edition-[^}]*\}')
+
+def lib_rename(path, edition):  # redline-fix41: set or clear the Plex {edition-...} tag on a file name, side files follow
+    s = load_settings()
+    path = safe(str(path), s)
+    root = lib_root(s).rstrip('/') + '/'
+    if not path.startswith(root):
+        raise ValueError('only files in the library folder can be renamed here')
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+    if path not in cache or not os.path.isfile(path):
+        raise ValueError('the file is not in the Library, press Scan library first')
+    ed = re.sub(r'[{}/\\:*?"<>|\x00-\x1f]', '', str(edition or '')).strip()
+    if len(ed) > 60:
+        raise ValueError('the edition name is too long')
+    d, fn = os.path.split(path)
+    base, ext = os.path.splitext(fn)
+    nb = EDITION_TAG.sub('', base).rstrip()
+    if ed:
+        nb = '%s {edition-%s}' % (nb, ed)
+    if nb == base:
+        raise ValueError('the name already has this edition')
+    moves = [(path, os.path.join(d, nb + ext))]
+    for n in sorted(os.listdir(d)):
+        if n != fn and n.startswith(base + '.') and os.path.splitext(n)[1].lower() not in VIDEO_EXT and not n.endswith('.redline-partial'):
+            moves.append((os.path.join(d, n), os.path.join(d, nb + n[len(base):])))
+    if path in lib_busy():
+        raise ValueError('a queued or running job is using this file')
+    for a, b in moves:
+        if os.path.exists(b):
+            raise ValueError('%s already exists, nothing was renamed' % os.path.basename(b))
+    done = []
+    try:
+        for a, b in moves:
+            os.rename(a, b)
+            done.append((a, b))
+    except OSError as e:
+        for a, b in reversed(done):
+            try:
+                os.rename(b, a)
+            except OSError:
+                pass
+        raise ValueError('could not rename: %s' % e)
+    new = moves[0][1]
+    entries = history()
+    changed = False
+    for e in entries:
+        if e.get('in') == path:
+            e['in'] = new
+            changed = True
+            cmp_drop(e.get('id'))
+        if e.get('out') == path:
+            e['out'] = new
+            changed = True
+            cmp_drop(e.get('id'))
+    if changed:
+        history_write(entries)
+    dd = os.path.join(QUEUE, 'done')
+    try:
+        names = [n for n in os.listdir(dd) if n.endswith('.json')]
+    except OSError:
+        names = []
+    for n in names:
+        p = os.path.join(dd, n)
+        job = read_json(p, None) or {}
+        if job.get('input') == path or job.get('output') == path:
+            if job.get('input') == path:
+                job['input'] = new
+            if job.get('output') == path:
+                job['output'] = new
+            write_json(p, job)
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+        v = cache.pop(path, None)
+        if v is not None:
+            cache[new] = v
+            write_json(LIBRARY, cache)
+    return {'ok': True, 'path': new}
 
 def dup_ids(paths):  # redline-fix40: which of these names are really the same file (hardlinks, symlinks)
     if not isinstance(paths, list) or len(paths) > 5000:
@@ -2710,6 +2816,9 @@ class H(BaseHTTPRequestHandler):
                 '/delete_originals': lambda: delete_originals(r.get('ids')),
                 '/lib_delete': lambda: lib_delete(r.get('path', ''), r.get('keep', '')),
                 '/dup_ids': lambda: dup_ids(r.get('paths')),
+                '/dup_keep': lambda: dup_keep(r.get('paths')),
+                '/dup_keep_reset': dup_keep_reset,
+                '/lib_rename': lambda: lib_rename(r.get('path', ''), r.get('edition', '')),
                 '/settings': lambda: save_settings_from(r, self.client_address[0]),
                 '/scan': scan_start,
                 '/scan_stop': scan_stop,
