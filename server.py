@@ -130,29 +130,9 @@ def library():
     kept = {}
     for e in history():
         if e.get('result') == 'ok' and not e.get('original_deleted') and not e.get('out_deleted') and e.get('in') in cache:
-            kept[e['in']] = {'id': e.get('id'), 'mode': e.get('mode'),  # redline-fix38
-                              'out': e.get('out'), 'verified': bool(e.get('verified')),
+            kept[e['in']] = {'id': e.get('id'), 'out': e.get('out'), 'verified': bool(e.get('verified')),
                              'saved': (e.get('insize') or 0) - (e.get('outsize') or 0)}
-    done = {}  # redline-fix33: files Redline made (original gone or kept), with the date and who added the job
-    # redline-fix34: the finished job files stay in queue/done when the finished list is cleared, so they tag older films too (date = when the job was added)
-    dd = os.path.join(QUEUE, 'done')
-    try:
-        names = sorted(os.listdir(dd))
-    except OSError:
-        names = []
-    for nm in names:
-        if not nm.endswith('.json'):
-            continue
-        j = read_json(os.path.join(dd, nm), None) or {}
-        o = j.get('output')
-        if o and o in cache and o != j.get('input'):
-            done[o] = {'id': nm[:-5], 'finished': j.get('created'), 'by': j.get('by')}
-    for e in history():
-        o = e.get('out')
-        if e.get('result') == 'ok' and o and o in cache and not e.get('out_deleted') and o != e.get('in'):
-            j = read_json(os.path.join(QUEUE, 'done', str(e.get('id')) + '.json'), None) or {}
-            done[o] = {'id': e.get('id'), 'finished': e.get('finished'), 'by': j.get('by')}
-    return {'root': root, 'files': files, 'kept': kept, 'done': done}
+    return {'root': root, 'files': files, 'kept': kept}
 
 def notify_test(r):
     ok, msg = notify(r.get('urls', ''), 'Redline test', 'Test notification from Redline on %s.' % socket.gethostname())
@@ -615,7 +595,7 @@ def add_job(r):
             dst = os.path.join(SUBS_Q, '%s-%d-%s.srt' % (jid, k + 1, os.urandom(3).hex()))
             shutil.copyfile(x['src'], dst)
             files.append(dst)
-    job = {'id': jid, 'created': time.time(), 'by': r.get('_by'), 'input': info['path'], 'output': final, 'mode': mode, 'bitrate': mb,
+    job = {'id': jid, 'created': time.time(), 'input': info['path'], 'output': final, 'mode': mode, 'bitrate': mb,
            'audio': audio, 'subs': subs, 'pre': pre, 'args': args, 'src_duration': info['duration'],
            'src_size': info['size'], 'src_hdr': v.get('transfer') == 'smpte2084' and mode == 'encode',
            'projected': int(projected), 'outname': name, 'titles': {str(i): t for i, t in titles.items()}, 'level': level, 'inputs': files,
@@ -796,81 +776,6 @@ def hist_clear_cancelled():
         remove(p)
     history_write([e for e in entries if e.get('result') != 'cancelled'])
     return {'ok': True, 'cleared': len(gone)}
-
-def hist_cmp(jid):  # redline-fix39: both files side by side for a finished job
-    if not valid_id(jid):
-        raise ValueError('bad job id')
-    e = next((x for x in history() if x.get('id') == jid), None)
-    if not e or e.get('result') != 'ok':
-        raise ValueError('job not found in the finished list')
-    s = load_settings()
-    job = read_json(os.path.join(QUEUE, 'done', jid + '.json'), None) or {}
-
-    def look(p):
-        try:
-            p = safe(p, s)
-            return probe(p) if os.path.isfile(p) else None
-        except Exception:
-            return None
-    orig = None if (e.get('original_deleted') or e.get('disc')) else look(e.get('in'))
-    new = None if e.get('out_deleted') else look(e.get('out'))
-    note = 'Disc source' if e.get('disc') else 'Original deleted' if e.get('original_deleted') else '' if orig else 'Original not found'
-    ka, ks = job.get('audio'), job.get('subs')
-    return {'orig': orig, 'new': new, 'note': note, 'mode': e.get('mode'), 'disc': bool(e.get('disc')),
-            'kept_a': ka if isinstance(ka, list) else None, 'kept_s': ks if isinstance(ks, list) else None}
-
-def hist_info():  # redline-fix35
-    def size(p):
-        try:
-            return os.path.getsize(p)
-        except OSError:
-            return 0
-    dd = os.path.join(QUEUE, 'done')
-    try:
-        jn = [n for n in os.listdir(dd) if n.endswith('.json')]
-    except OSError:
-        jn = []
-    return {'history': {'count': len(history()), 'bytes': size(HISTORY)},
-            'jobs': {'count': len(jn), 'bytes': sum(size(os.path.join(dd, n)) for n in jn)}}
-
-def hist_view(what):  # redline-fix35
-    rows = []
-    if what == 'jobs':
-        dd = os.path.join(QUEUE, 'done')
-        try:
-            names = [n for n in os.listdir(dd) if n.endswith('.json')]
-        except OSError:
-            names = []
-        for n in names:
-            j = read_json(os.path.join(dd, n), None) or {}
-            rows.append({'name': os.path.basename(j.get('output') or j.get('input') or n), 'when': j.get('created'), 'by': j.get('by')})
-        rows.sort(key=lambda x: x.get('when') or 0, reverse=True)
-    else:
-        for e in reversed(history()):
-            rows.append({'name': os.path.basename(e.get('out') or e.get('in') or ''), 'when': e.get('finished') or e.get('started'), 'result': e.get('result')})
-    return {'total': len(rows), 'rows': rows[:200]}
-
-def jobs_clear():  # redline-fix35: the saved copies of added subtitles go too, unless a job still in the queue uses them
-    try:
-        tot_sync()
-    except Exception:
-        pass
-    live = set()
-    for j in list_jobs():
-        live.update((read_json(job_path(j), {}) or {}).get('inputs') or [])
-    dd = os.path.join(QUEUE, 'done')
-    try:
-        names = [n for n in os.listdir(dd) if n.endswith('.json')]
-    except OSError:
-        names = []
-    for n in names:
-        p = os.path.join(dd, n)
-        job = read_json(p, None) or {}
-        for x in job.get('inputs') or []:
-            if x not in live and os.path.realpath(x).startswith(os.path.realpath(SUBS_Q) + os.sep):
-                remove(x)
-        remove(p)
-    return {'ok': True, 'cleared': len(names)}
 
 def clear_history():
     history_write([])
@@ -2271,7 +2176,7 @@ def disc_add(r):
             dst = os.path.join(SUBS_Q, '%s-%d-%s.srt' % (jid, k + 1, os.urandom(3).hex()))
             shutil.copyfile(x['src'], dst)
             files.append(dst)
-    job = {'id': jid, 'created': time.time(), 'by': r.get('_by'), 'input': d['path'], 'ffinput': src, 'output': final, 'mode': mode, 'bitrate': mb,
+    job = {'id': jid, 'created': time.time(), 'input': d['path'], 'ffinput': src, 'output': final, 'mode': mode, 'bitrate': mb,
            'audio': audio, 'subs': subs, 'pre': pre, 'args': args, 'src_duration': info['duration'] or t['duration'],
            'src_size': int(size), 'src_hdr': False, 'projected': int(projected), 'outname': name, 'titles': {str(k): v for k, v in titles.items()},
            'level': level, 'dpre': dpre, 'inputs': files,
@@ -2563,13 +2468,7 @@ class H(BaseHTTPRequestHandler):
                 st = status()
                 st['user'] = who(self.headers)
                 self.send(200, st)
-            elif u.path == '/hist_cmp':
-                self.send(200, hist_cmp(q('id')))
-            elif u.path == '/hist_info':
-                self.send(200, hist_info())
-            elif u.path == '/hist_view':
-                self.send(200, hist_view(q('what')))
-            elif u.path in ('/rest', '/ha'):  # redline-fix39: /rest is the name to use, /ha keeps working for anything already pointed at it
+            elif u.path == '/ha':
                 self.send(200, ha_status())
             elif u.path == '/browse':
                 self.send(200, browse(q('path')))
@@ -2640,10 +2539,9 @@ class H(BaseHTTPRequestHandler):
                 '/remove': lambda: remove_job(r.get('id', '')),
                 '/queue_clear': queue_clear,
                 '/order': lambda: set_order(r.get('ids', [])),
-                '/add': lambda: add_job(dict(r, _by=who(self.headers))),
-                '/add_disc': lambda: disc_add(dict(r, _by=who(self.headers))),
+                '/add': lambda: add_job(r),
+                '/add_disc': lambda: disc_add(r),
                 '/clear': clear_history,
-                '/hist_clear_jobs': jobs_clear,
                 '/hist_clear_cancelled': hist_clear_cancelled,
                 '/hist_delete': lambda: hist_delete(str(r.get('id', ''))),
                 '/hist_restore': lambda: hist_restore(str(r.get('id', ''))),

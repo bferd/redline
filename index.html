@@ -19,8 +19,6 @@ h2 button{font-size:12px;font-weight:normal}
 .qrow .name{flex:1;word-break:break-all}
 .qrow.drag{opacity:.4}.qrow.over{border-color:#3d8fd6}
 .cols{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:14px}
-#addBox.frlib .cols>.card:first-child,#addBox.frlib .ovh label{display:none}
-#addBox.frlib .cols{grid-template-columns:minmax(0,1fr)}
 #browser{max-height:620px;overflow:auto}
 .crumb{color:#5ccfe6;font-size:12px;margin-bottom:6px;word-break:break-all}
 .ent{padding:4px 6px;border-radius:4px;cursor:pointer;word-break:break-all}.ent:hover{background:#263040}
@@ -292,7 +290,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div id="libBox" class="ovl" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div class="ovp"><div class="ovh"><h2 id="libT">Library</h2><button class="icon ovx" title="Close" aria-label="Close" onclick="ovClose()">&#10005;</button></div><div class="ovb"><div class="card">
 <div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><span id="scanst" class="muted"></span></div>
 <div class="bar" id="scanbarw" style="display:none"><div class="fill" id="scanbar" style="width:0%"></div></div>
-<div class="lctl"><select id="lf" onchange="renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select>
+<div class="lctl"><select id="lf" onchange="renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Encoded, original kept</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="all">All files</option></select>
 <input type="text" id="lq" placeholder="Filter by name..." oninput="renderLib()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" style="flex:1;min-width:160px"></div>
 <div id="libsum" class="muted"></div><div id="libtable" class="muted">Not loaded yet.</div></div></div></div></div>
 
@@ -327,7 +325,7 @@ async function histClear(id,ask){if(ask&&!confirm('Remove this row from the Fini
 async function histRestore(id){try{await api('hist_restore',{id});lastQueue='';}catch(e){alert(e.message)}tick();}
 function ovAsk(n){return !ovDirty(n)||confirm(n=='settings'?'Close settings without saving your changes?':editing?'Close without saving changes to this queued job?':'Close without adding this file to the queue?');}
 function ovDiscard(n){if(n=='cmp'){CMP=null;return;}if(n=='bulk'){BULK=null;return;}if(n=='settings'){SDIRTY=false;loadSettings().catch(()=>{});}else if(n=='add'&&P){editing=null;P=null;$('detail').innerHTML='<span class="muted">Pick a video file on the left.</span>';}}
-function ovShow(n){const el=$(OVN[n]);el.hidden=false;document.body.classList.add('ovopen');if(n=='add')el.classList.toggle('frlib',!!LIBBACK);/*redline-fix32*/
+function ovShow(n){const el=$(OVN[n]);el.hidden=false;document.body.classList.add('ovopen');
  if(RM())el.classList.add('show');else requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('show')));
  el.dispatchEvent(new Event('toggle'));setTimeout(()=>{const sq={add:'#q',lib:'#lq'}[n],x=(sq&&matchMedia('(hover:hover)').matches&&el.querySelector(sq))||el.querySelector('.ovx');if(x&&!el.contains(document.activeElement))x.focus({preventScroll:true});},30);}/*redline-fix16*/
 function ovHide(n){const el=$(OVN[n]);el.classList.remove('show');const done=()=>{if(OV!==n)el.hidden=true;};RM()?done():setTimeout(done,230);el.dispatchEvent(new Event('toggle'));}
@@ -576,32 +574,6 @@ function encUI(enc,gl){ledLive(enc&&gl.length?gl[0][1]:0);const box=$('encst');b
   if(!m){m=document.createElement('span');m.className='gmet live';m.dataset.e=n;m.innerHTML='<span class="gl"></span><span class="gb"><i></i></span><span class="gv"></span>';gm.appendChild(m);m.querySelector('.gl').textContent=n.replace(/-/g,' ');}
   seen.add(n);const b=m.querySelector('i');b.style.width=Math.min(100,Math.round(v))+'%';b.style.backgroundColor=v>=90?'#e5484d':v>=60?'#f5b83d':'#5ccfe6';m.querySelector('.gv').textContent=Math.round(v)+'%';});
  gm.querySelectorAll('.gmet').forEach(m=>{if(!seen.has(m.dataset.e))m.remove();});}
-const FOPEN=new Set(),FCMP={};/*redline-fix39*/
-function drawHist(){if(ST)$('hist').innerHTML=ST.history.length?'<table><tr><th>File</th><th>Result</th><th>Check</th><th>Original</th><th>New</th><th>Saved</th><th>Time</th><th></th></tr>'+ST.history.map(histRow).join('')+'</table>':'None yet';}
-function finExp(id){if(FOPEN.has(id)){FOPEN.delete(id);drawHist();return;}
- FOPEN.add(id);
- if(!FCMP[id]){FCMP[id]={loading:1};
-  api('hist_cmp?id='+encodeURIComponent(id)).then(d=>{if(d.orig)fillSizes(d.orig);if(d.new)fillSizes(d.new);FCMP[id]={d};}).catch(e=>{FCMP[id]={err:e.message};}).then(drawHist);}
- drawHist();}
-function finDetail(j){const c=FCMP[j.id],wrap=h=>`<tr class="lx"><td colspan="8">${h}</td></tr>`;
- if(!c||c.loading)return wrap('<span class="muted">Reading both files...</span>');
- if(c.err)return wrap('<span class="bad">'+esc(c.err)+'</span>');
- const d=c.d,O=d.orig,N=d.new,vo=O&&O.streams.find(s=>s.type=='video'),vn=N&&N.streams.find(s=>s.type=='video');
- const props=[['Video',v=>codecLabel(v.codec)+(v.profile?' '+v.profile:'')],['Resolution',v=>v.width+'x'+v.height],['HDR',v=>v.dv?'Dolby Vision':v.transfer=='smpte2084'?'HDR10':'SDR'],['Video bitrate',v=>v.bitrate?(v.bitrate/1e6).toFixed(1)+' Mb/s'+(v.est?' (estimated)':''):'?']];
- const cell=(P,v,f)=>P&&v?esc(f(v)):P?'none':'';
- const rows=props.map(([k,f])=>{const a=cell(O,vo,f),b=cell(N,vn,f);return `<tr><td class="muted">${k}</td><td>${a||'<span class="muted">?</span>'}</td><td${a&&b&&a!=b?' style="color:#f5b83d"':''}>${b||'<span class="muted">?</span>'}</td></tr>`;}).join('')
-  +`<tr><td class="muted">File size</td><td>${O?gb(O.size):'<span class="muted">'+gb(j.insize)+'</span>'}</td><td>${N?gb(N.size):'<span class="muted">'+gb(j.outsize)+'</span>'}</td></tr>`
-  +`<tr><td class="muted">Duration</td><td>${O?hms(O.duration):'?'}</td><td>${N?hms(N.duration):'?'}</td></tr>`;
- const flags=s=>[s.default?'default':'',s.forced?'forced':'',s.comment?'commentary':'',s.described?'audio description':''].filter(x=>x&&!(s.title||'').toLowerCase().includes(x)).join(', ');
- const line=(s,tag)=>'<li>'+esc([langName(s.lang),s.type=='audio'?audLabel(s):subLabel(s),s.title,flags(s),s.size?mbs(s.size):''].filter(Boolean).join(' · '))+(tag?' '+tag:'')+'</li>';
- const side=(P,type,kept,isNew)=>{const L=P?P.streams.filter(s=>s.type==type):[];
-  if(!P)return '<div class="muted">'+esc(isNew?'New copy deleted':d.note||'Not available')+'</div>';
-  if(!L.length)return '<div class="muted">None</div>';
-  if(isNew){const n=kept?kept.length:L.length;return '<ul>'+L.map((s,i)=>line(s,kept&&i>=n?'<span class="info">added</span>':'')).join('')+'</ul>';}
-  return '<ul>'+L.map(s=>line(s,kept?(kept.includes(s.index)?'<span class="ok">kept</span>':'<span class="bad">dropped</span>'):'')).join('')+'</ul>';};
- const cols=(t,type,kept)=>`<div class="k" style="margin-top:8px">${t}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:18px"><div>${side(O,type,kept,false)}</div><div>${side(N,type,kept,true)}</div></div>`;
- return wrap(`<div class="muted" style="margin-bottom:6px">${d.mode=='encode'?'Re-encoded':d.mode=='copy'?'Remuxed':'Finished'}${d.note&&!O?' &middot; '+esc(d.note)+', so dropped tracks cannot be listed':''}</div>
- <table style="width:auto;min-width:60%"><tr><th></th><th>Original</th><th>New</th></tr>${rows}</table>${cols('Audio','audio',d.kept_a)}${cols('Subtitles','subtitle',d.kept_s)}`);}
 function histRow(j){
  const res={ok:['ok','OK'],failed:['bad','Failed'],cancelled:['muted','Cancelled']}[j.result]||['muted',j.result];
  const chk=j.result!='ok'?'':j.verified?`<span class="ok" title="${esc((j.verify_notes||[]).join('; '))}">&#10003; Verified</span>`:`<span class="bad" title="${esc((j.verify_notes||[]).join('; '))}">&#10007; ${esc((j.verify_notes||[]).join('; '))}</span>`;
@@ -613,7 +585,7 @@ function histRow(j){
  if(j.result=='ok'&&!j.disc&&!j.original_deleted&&!j.out_deleted)act=`<div class="failact"><button data-id="${esc(j.id)}" onclick="cmpOpen(this.dataset.id)">Compare</button>${act}</div>`;
  if(j.result=='cancelled')act=`<div class="failact">${j.error!='Re-queued'?`<button data-id="${esc(j.id)}" onclick="histRestore(this.dataset.id)">Restore to queue</button>`:''}<button class="danger" data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histDel(this.dataset.id)">Delete</button></div>`;
  if(j.result!='cancelled'){const ck=`<button data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histClear(this.dataset.id,${j.result=='ok'&&!j.original_deleted&&!j.out_deleted?1:0})">Clear</button>`;act=act.startsWith('<div class="failact">')?act.slice(0,-6)+ck+'</div>':'<div class="failact">'+act+ck+'</div>';}
- return `<tr><td>${j.result=='ok'?`<button class="icon exp" title="${FOPEN.has(j.id)?'Hide':'Show'} the original and new side by side" data-id="${esc(j.id)}" onclick="finExp(this.dataset.id)">${FOPEN.has(j.id)?'&#9652;':'&#9662;'}</button>`:''}${esc(dname(j.in)||j.id)}${j.disc?`<div class="muted">${discKind(j.disc)} ${j.disc.kind=='bluray'?'playlist':'title'} ${j.disc.title}</div>`:''}<div class="muted">${esc(j.error||'')}</div></td><td><span class="badge ${res[0]}">${res[1]}</span></td><td>${chk}</td><td>${gb(j.insize)}</td><td>${gb(j.outsize)}</td><td>${j.result=='ok'?gb(j.insize-j.outsize):''}</td><td>${hms(j.elapsed)}</td><td>${act}</td></tr>`+(j.result=='ok'&&FOPEN.has(j.id)?finDetail(j):'');
+ return `<tr><td>${esc(dname(j.in)||j.id)}${j.disc?`<div class="muted">${discKind(j.disc)} ${j.disc.kind=='bluray'?'playlist':'title'} ${j.disc.title}</div>`:''}<div class="muted">${esc(j.error||'')}</div></td><td><span class="badge ${res[0]}">${res[1]}</span></td><td>${chk}</td><td>${gb(j.insize)}</td><td>${gb(j.outsize)}</td><td>${j.result=='ok'?gb(j.insize-j.outsize):''}</td><td>${hms(j.elapsed)}</td><td>${act}</td></tr>`;
 }
 function renderQueue(q){
  if(dragging)return;
@@ -838,7 +810,7 @@ function calc(){if(!P)return;const v=P.streams.find(s=>s.type=='video');const en
   $('oname').value=[baseTitle(P.path),v?resLabel(v)+hdr:'',enc?'HEVC':codecLabel(v&&v.codec),a?audLabel(a):''].filter(Boolean).join(' ')+'.mkv';}}
 async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
  try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),outname:$('oname').value,replace:editing||''});
- const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
+ const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 /*redline-names-js*/
@@ -1118,9 +1090,7 @@ function autoAdd(s){}
 // ---------- library ----------
 let LIB=null,LROWS=[],wasScanning=false,LOPEN=new Set(),LSORT={k:'saves',d:-1};
 const LCOLS=[['file','File'],['video','Video'],['size','Size'],['verdict','Verdict'],['saves','Saves']];
-const libDone=r=>{const d=r.dn||{},dt=d.finished?new Date(d.finished*1000):null,t=dt?dt.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'',s=dt?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dt.getMonth()]+'/'+String(dt.getDate()).padStart(2,'0')+'/'+String(dt.getFullYear()%100).padStart(2,'0'):'';return '<div style="margin-top:5px"><span class="badge ok" title="Made by Redline'+(t?' on '+esc(t):'')+(d.by?' for '+esc(d.by):'')+'">Done in Redline'+(s?' '+s:'')+'</span></div>'+(d.by?'<div class="muted">by '+esc(d.by)+'</div>':'');};/*redline-fix37*/
-const keptLabel=r=>(r.k&&r.k.mode=='encode'?'Re-encoded':r.k&&r.k.mode=='copy'?'Remuxed':'Done')+', original kept';/*redline-fix38*/
-const lvLabel=r=>r.kind=='kept'?keptLabel(r):r.kind=='error'?'Could not read':r.R.verdict[1];
+const lvLabel=r=>r.kind=='kept'?'Encoded, original kept':r.kind=='error'?'Could not read':r.R.verdict[1];
 const LKEY={file:r=>r.f.path.toLowerCase(),video:r=>r.v?(r.v.height||0)*10+(r.v.dv?2:r.v.transfer=='smpte2084'?1:0):-1,size:r=>r.f.size||0,verdict:r=>lvLabel(r).toLowerCase(),saves:r=>r.saves};
 function libSort(k){LSORT=LSORT.k==k?{k,d:-LSORT.d}:{k,d:(k=='size'||k=='saves'||k=='video')?-1:1};renderLib();}/*redline-fix18*/
 $('libBox').addEventListener('toggle',()=>{if($('libBox').open&&!LIB)loadLib();});
@@ -1131,12 +1101,12 @@ async function loadLib(){$('libtable').innerHTML='Loading...';
   const v=f.streams.find(x=>x.type=='video');
   const kind=R.verdict[1]=='Re-encode'?'encode':R.verdict[1]=='Leave it'?'leave':'remux';
   const k=LIB.kept&&LIB.kept[f.path];if(k)return {f,P,R,v,kind:'kept',k,saves:Math.max(0,k.saved||0)};
-  return {f,P,R,v,kind,dn:LIB.done&&LIB.done[f.path],saves:kind=='leave'?0:Math.max(0,P.size-estimate(P,R.video,R.bitrate,R.audio,R.subs))};});
+  return {f,P,R,v,kind,saves:kind=='leave'?0:Math.max(0,P.size-estimate(P,R.video,R.bitrate,R.audio,R.subs))};});
  renderLib();}
 function renderLib(){if(!LIB)return;
  const fv=$('lf').value,q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
  const queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
- let rows=LROWS.filter(r=>(fv=='all'||/*redline-fix36*/(fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
+ let rows=LROWS.filter(r=>(fv=='all'||(fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
  {const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
  const tot=LROWS.reduce((t,r)=>t+r.f.size,0),worth=LROWS.filter(r=>r.kind=='encode'||r.kind=='remux'||r.kind=='kept');
  $('libsum').textContent=`${LROWS.length} files, ${(tot/1e12).toFixed(2)} TB in ${LIB.root}. Worth doing: ${worth.length} files, about ${(worth.reduce((t,r)=>t+r.saves,0)/1e12).toFixed(2)} TB to save.`;
@@ -1146,7 +1116,7 @@ function renderLib(){if(!LIB)return;
  $('libtable').innerHTML='<table><tr>'+LCOLS.map(([k,n])=>`<th class="srt" tabindex="0" role="button" aria-sort="${LSORT.k==k?(LSORT.d>0?'ascending':'descending'):'none'}" title="Sort by ${n.toLowerCase()}" onclick="libSort('${k}')" onkeydown="if(event.key=='Enter'||event.key==' '){event.preventDefault();libSort('${k}')}">${n}${LSORT.k==k?(LSORT.d>0?' &#9650;':' &#9660;'):''}</th>`).join('')+'<th></th></tr>'+shown.map((r,i)=>{
   const f=r.f,rel=f.path.startsWith(LIB.root+'/')?f.path.slice(LIB.root.length+1):f.path;
   const vid=r.v?[resLabel(r.v),codecLabel(r.v.codec),r.v.dv?'DV':r.v.transfer=='smpte2084'?'HDR10':''].filter(Boolean).join(' '):'';
-  const badge=r.kind=='kept'?'<span class="badge warn">'+keptLabel(r)+'</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`+(r.dn?libDone(r):'');
+  const badge=r.kind=='kept'?'<span class="badge warn">Encoded, original kept</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`;
   const act=queued.has(f.path)?'<span class="badge info">Queued</span>':r.kind=='kept'?`<div class="failact"><button onclick="cmpOpen(LSHOWN[${i}].k.id)">Compare</button>${ST&&ST.delete_enabled&&r.k.verified?`<button class="danger" onclick="libDel(${i})">Delete original</button>`:''}</div>`:r.kind=='error'?'':`<button onclick="openLib(${i})">Open</button>`;
   const op=LOPEN.has(f.path);
   return `<tr><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div></td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
@@ -1276,24 +1246,8 @@ async function loadSettings(){
   return `<div class="sf${SWIDE.includes(k)?' wide':''}"${SDEP[k]?` data-dep="${SDEP[k]}"`:''}>${t=='check'?'':`<label for="s_${k}">${esc(l)}</label>`}${inp}${h?`<div class="help">${esc(h)}</div>`:''}</div>`;};
  $('settings').innerHTML=`<div class="muted">ffmpeg: ${d.ffmpeg?'<span class="ok">found</span>':'<span class="bad">not found (nothing can run)</span>'} &middot; ffprobe: ${d.ffprobe?'<span class="ok">found</span>':'<span class="bad">not found (files cannot be read or added)</span>'} &middot; apprise: ${d.apprise?'<span class="ok">found</span>':'<span class="warn">not found (notifications will not be sent)</span>'} &middot; mkvpropedit: ${d.mkvpropedit?'<span class="ok">found</span>':'<span class="warn">not found (bitrate tags will not be refreshed)</span>'} &middot; ffsubsync: ${d.ffsubsync?'<span class="ok">found</span>':'<span class="warn">not found (subtitle timing will not be checked)</span>'} &middot; GPU in use: ${!d.device_in_use?'<span class="bad">none found (re-encode jobs cannot run, copy jobs still can)</span>':d.device_ok?'<span class="ok">'+esc(d.device_name)+'</span> ('+esc(d.device_in_use)+', VAAPI)':'<span class="bad">'+esc(d.device_in_use)+' does not exist (re-encode jobs cannot run)</span>'}</div>
  ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}</div></details>`).join('')}
- <details class="ssec" ${SOPEN.hist?'open':''} ontoggle="SOPEN.hist=this.open;if(this.open)histLoad()"><summary>History and saved jobs</summary><div class="sfields"><div id="hbody" class="sf wide muted">Loading...</div></div></details>
  <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
  $('settings').oninput=$('settings').onchange=sDeps;sDeps();}
-const fmtB=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';/*redline-fix35*/
-async function histLoad(){const b=$('hbody');if(!b)return;
- try{const d=await api('hist_info');
-  b.className='sf wide';
-  b.innerHTML=[['history','Finished list history','The log behind the Finished list. Clearing it empties the Finished list. The films and the Done in Redline badges stay.',d.history,'entries'],['jobs','Saved job files','One small file for each finished job. The Library uses them for the Done in Redline badge, so clearing them removes those badges.',d.jobs,'files']].map(([k,t,h,x,w])=>`<div style="margin-bottom:14px"><label>${t}</label><div>${x.count} ${w}, ${fmtB(x.bytes)}</div><div class="help">${h}</div><div class="lvrow" style="margin-top:6px"><button onclick="histView('${k}')">View</button><button class="danger" onclick="histClear('${k}',${x.count})">Clear</button></div><div id="hv_${k}"></div></div>`).join('');
- }catch(e){b.innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
-async function histView(k){const el=$('hv_'+k);if(el.dataset.open){el.dataset.open='';el.innerHTML='';return;}
- el.innerHTML='<span class="muted">Loading...</span>';
- try{const d=await api('hist_view?what='+k);el.dataset.open='1';
-  const dt=t=>t?new Date(t*1000).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
-  el.innerHTML=d.rows.length?`<div style="max-height:240px;overflow:auto;margin-top:6px"><table>${d.rows.map(r=>`<tr><td>${esc(dt(r.when))}</td><td>${esc(r.name)}</td><td>${esc(r.result||(r.by?'by '+r.by:''))}</td></tr>`).join('')}</table></div>${d.total>d.rows.length?`<div class="muted">Showing the newest ${d.rows.length} of ${d.total}.</div>`:''}`:'<span class="muted">Nothing saved.</span>';
- }catch(e){el.innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
-async function histClear(k,n){if(!n){$('hv_'+k).innerHTML='<span class="muted">Nothing to clear.</span>';return;}
- if(!confirm(k=='jobs'?'Delete '+n+' saved job files? Films Redline made will lose their Done in Redline badge.':'Clear the finished list history ('+n+' entries)? The films themselves are not touched.'))return;
- try{await api(k=='jobs'?'hist_clear_jobs':'clear',{});lastQueue='';LIB=null;if($('libBox').open)loadLib();await histLoad();tick();}catch(e){$('hv_'+k).innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function testNotify(){$('smsg').innerHTML='<span class="muted">Sending...</span>';
  try{const r=await api('notify_test',{urls:$('s_notify_urls').value});$('smsg').innerHTML='<span class="ok">Sent</span>';}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function saveSettings(){const o={};FIELDS.forEach(([k,t])=>{if(t=='head')return;const e=$('s_'+k);if(t=='secret'&&!e.dataset.dirty)return;o[k]=t=='check'?e.checked:e.value;});
