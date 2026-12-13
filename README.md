@@ -1,5 +1,7 @@
 # Redline
 
+![Redline header](docs/header.png)
+
 Redline is a WebUI for shrinking your movie library without losing visual or audible quality. It scans your video files with ffprobe, suggests what to do with each one based on what your own Media Centre can play, and shows the space you would save. Sort and filter the list, then add a file or a whole disc to the queue.
 
 For each job you choose a copy as is or a re-encode to HEVC on your Intel or AMD GPU, plus the bitrate and the audio and subtitle tracks to keep. You can rename tracks, add a dialogue-leveled audio track, and find subtitles online and fix their timing by ear. It also turns DVD and Blu-ray discs into MKV files.
@@ -16,6 +18,8 @@ Every result is verified against its source, and a before and after Compare view
 - Compare shows a duplicate group side by side. Keep the files, set an edition so Plex lists them separately (the file and its subtitles are renamed to `Name (Year) {edition-X}.ext`), or delete one copy if **Allow deleting** is on.
 - A Discs filter lists the discs found, with their size and whether a video file sits next to them, so you can see which still need a rip or a re-encode.
 
+![Library](docs/library.png)
+
 ### My TV and amp
 - Tick the formats your equipment can play: Dolby Vision, Dolby Digital, Dolby Digital Plus, TrueHD, Atmos, DTS, DTS-HD High Resolution, DTS-HD MA and DTS:X. Suggestions keep only what is best for your setup.
 
@@ -25,6 +29,8 @@ Every result is verified against its source, and a before and after Compare view
 - Rename tracks by hand or with Suggest names. A setting decides whether names start as the file's own or as suggested names, like "English SDH".
 - Add a job by browsing your folders or from the Library. Queued jobs can be edited before they run.
 
+![Add job](docs/add-job.png)
+
 ### Hardware encoding
 - HEVC through VAAPI on an Intel or AMD GPU, 10-bit for HDR, with HDR10 information carried over.
 
@@ -32,14 +38,22 @@ Every result is verified against its source, and a before and after Compare view
 - Every job is checked automatically: duration, track counts and the HDR flag must match the source. The original is only offered for deletion after the check passes.
 - Compare shows the original and new frames with a slider or flip, zoom and a closeness score. In the Finished list, open any job to see both files side by side, with dropped and added tracks marked.
 
+![Compare](docs/compare.png)
+
+![Finished list](docs/finished.png)
+
 ### Dialogue Leveler
 - Adds an extra audio track that lifts voices and evens out loud and quiet parts. Choose the source track, channels, strength, loudness, bitrate and name, and listen to a preview first.
+
+![Dialogue Leveler](docs/dialogue-leveler.png)
 
 ### Subtitles
 - Search OpenSubtitles, with results ranked logically.
 - Auto-timing against the film's audio, with a progress bar. Choose the adjusted or the original timing and check it with spot previews that show the subtitles in real time.
 - Fine tune by ear with a shift slider and a speed (frame rate) correction counted from the first line. Short subtitles, such as forced ones, get their first, middle and last line as spots.
 - Add the subtitle to the file as a track, or save it next to the film as an .srt file.
+
+![Subtitles](docs/subtitles.png)
 
 ### Discs
 - DVD titles and Blu-ray playlists, with size, tracks, preview frames and short preview clips.
