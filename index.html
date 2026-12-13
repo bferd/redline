@@ -576,6 +576,32 @@ function encUI(enc,gl){ledLive(enc&&gl.length?gl[0][1]:0);const box=$('encst');b
   if(!m){m=document.createElement('span');m.className='gmet live';m.dataset.e=n;m.innerHTML='<span class="gl"></span><span class="gb"><i></i></span><span class="gv"></span>';gm.appendChild(m);m.querySelector('.gl').textContent=n.replace(/-/g,' ');}
   seen.add(n);const b=m.querySelector('i');b.style.width=Math.min(100,Math.round(v))+'%';b.style.backgroundColor=v>=90?'#e5484d':v>=60?'#f5b83d':'#5ccfe6';m.querySelector('.gv').textContent=Math.round(v)+'%';});
  gm.querySelectorAll('.gmet').forEach(m=>{if(!seen.has(m.dataset.e))m.remove();});}
+const FOPEN=new Set(),FCMP={};/*redline-fix39*/
+function drawHist(){if(ST)$('hist').innerHTML=ST.history.length?'<table><tr><th>File</th><th>Result</th><th>Check</th><th>Original</th><th>New</th><th>Saved</th><th>Time</th><th></th></tr>'+ST.history.map(histRow).join('')+'</table>':'None yet';}
+function finExp(id){if(FOPEN.has(id)){FOPEN.delete(id);drawHist();return;}
+ FOPEN.add(id);
+ if(!FCMP[id]){FCMP[id]={loading:1};
+  api('hist_cmp?id='+encodeURIComponent(id)).then(d=>{if(d.orig)fillSizes(d.orig);if(d.new)fillSizes(d.new);FCMP[id]={d};}).catch(e=>{FCMP[id]={err:e.message};}).then(drawHist);}
+ drawHist();}
+function finDetail(j){const c=FCMP[j.id],wrap=h=>`<tr class="lx"><td colspan="8">${h}</td></tr>`;
+ if(!c||c.loading)return wrap('<span class="muted">Reading both files...</span>');
+ if(c.err)return wrap('<span class="bad">'+esc(c.err)+'</span>');
+ const d=c.d,O=d.orig,N=d.new,vo=O&&O.streams.find(s=>s.type=='video'),vn=N&&N.streams.find(s=>s.type=='video');
+ const props=[['Video',v=>codecLabel(v.codec)+(v.profile?' '+v.profile:'')],['Resolution',v=>v.width+'x'+v.height],['HDR',v=>v.dv?'Dolby Vision':v.transfer=='smpte2084'?'HDR10':'SDR'],['Video bitrate',v=>v.bitrate?(v.bitrate/1e6).toFixed(1)+' Mb/s'+(v.est?' (estimated)':''):'?']];
+ const cell=(P,v,f)=>P&&v?esc(f(v)):P?'none':'';
+ const rows=props.map(([k,f])=>{const a=cell(O,vo,f),b=cell(N,vn,f);return `<tr><td class="muted">${k}</td><td>${a||'<span class="muted">?</span>'}</td><td${a&&b&&a!=b?' style="color:#f5b83d"':''}>${b||'<span class="muted">?</span>'}</td></tr>`;}).join('')
+  +`<tr><td class="muted">File size</td><td>${O?gb(O.size):'<span class="muted">'+gb(j.insize)+'</span>'}</td><td>${N?gb(N.size):'<span class="muted">'+gb(j.outsize)+'</span>'}</td></tr>`
+  +`<tr><td class="muted">Duration</td><td>${O?hms(O.duration):'?'}</td><td>${N?hms(N.duration):'?'}</td></tr>`;
+ const flags=s=>[s.default?'default':'',s.forced?'forced':'',s.comment?'commentary':'',s.described?'audio description':''].filter(x=>x&&!(s.title||'').toLowerCase().includes(x)).join(', ');
+ const line=(s,tag)=>'<li>'+esc([langName(s.lang),s.type=='audio'?audLabel(s):subLabel(s),s.title,flags(s),s.size?mbs(s.size):''].filter(Boolean).join(' · '))+(tag?' '+tag:'')+'</li>';
+ const side=(P,type,kept,isNew)=>{const L=P?P.streams.filter(s=>s.type==type):[];
+  if(!P)return '<div class="muted">'+esc(isNew?'New copy deleted':d.note||'Not available')+'</div>';
+  if(!L.length)return '<div class="muted">None</div>';
+  if(isNew){const n=kept?kept.length:L.length;return '<ul>'+L.map((s,i)=>line(s,kept&&i>=n?'<span class="info">added</span>':'')).join('')+'</ul>';}
+  return '<ul>'+L.map(s=>line(s,kept?(kept.includes(s.index)?'<span class="ok">kept</span>':'<span class="bad">dropped</span>'):'')).join('')+'</ul>';};
+ const cols=(t,type,kept)=>`<div class="k" style="margin-top:8px">${t}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:18px"><div>${side(O,type,kept,false)}</div><div>${side(N,type,kept,true)}</div></div>`;
+ return wrap(`<div class="muted" style="margin-bottom:6px">${d.mode=='encode'?'Re-encoded':d.mode=='copy'?'Remuxed':'Finished'}${d.note&&!O?' &middot; '+esc(d.note)+', so dropped tracks cannot be listed':''}</div>
+ <table style="width:auto;min-width:60%"><tr><th></th><th>Original</th><th>New</th></tr>${rows}</table>${cols('Audio','audio',d.kept_a)}${cols('Subtitles','subtitle',d.kept_s)}`);}
 function histRow(j){
  const res={ok:['ok','OK'],failed:['bad','Failed'],cancelled:['muted','Cancelled']}[j.result]||['muted',j.result];
  const chk=j.result!='ok'?'':j.verified?`<span class="ok" title="${esc((j.verify_notes||[]).join('; '))}">&#10003; Verified</span>`:`<span class="bad" title="${esc((j.verify_notes||[]).join('; '))}">&#10007; ${esc((j.verify_notes||[]).join('; '))}</span>`;
@@ -587,7 +613,7 @@ function histRow(j){
  if(j.result=='ok'&&!j.disc&&!j.original_deleted&&!j.out_deleted)act=`<div class="failact"><button data-id="${esc(j.id)}" onclick="cmpOpen(this.dataset.id)">Compare</button>${act}</div>`;
  if(j.result=='cancelled')act=`<div class="failact">${j.error!='Re-queued'?`<button data-id="${esc(j.id)}" onclick="histRestore(this.dataset.id)">Restore to queue</button>`:''}<button class="danger" data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histDel(this.dataset.id)">Delete</button></div>`;
  if(j.result!='cancelled'){const ck=`<button data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histClear(this.dataset.id,${j.result=='ok'&&!j.original_deleted&&!j.out_deleted?1:0})">Clear</button>`;act=act.startsWith('<div class="failact">')?act.slice(0,-6)+ck+'</div>':'<div class="failact">'+act+ck+'</div>';}
- return `<tr><td>${esc(dname(j.in)||j.id)}${j.disc?`<div class="muted">${discKind(j.disc)} ${j.disc.kind=='bluray'?'playlist':'title'} ${j.disc.title}</div>`:''}<div class="muted">${esc(j.error||'')}</div></td><td><span class="badge ${res[0]}">${res[1]}</span></td><td>${chk}</td><td>${gb(j.insize)}</td><td>${gb(j.outsize)}</td><td>${j.result=='ok'?gb(j.insize-j.outsize):''}</td><td>${hms(j.elapsed)}</td><td>${act}</td></tr>`;
+ return `<tr><td>${j.result=='ok'?`<button class="icon exp" title="${FOPEN.has(j.id)?'Hide':'Show'} the original and new side by side" data-id="${esc(j.id)}" onclick="finExp(this.dataset.id)">${FOPEN.has(j.id)?'&#9652;':'&#9662;'}</button>`:''}${esc(dname(j.in)||j.id)}${j.disc?`<div class="muted">${discKind(j.disc)} ${j.disc.kind=='bluray'?'playlist':'title'} ${j.disc.title}</div>`:''}<div class="muted">${esc(j.error||'')}</div></td><td><span class="badge ${res[0]}">${res[1]}</span></td><td>${chk}</td><td>${gb(j.insize)}</td><td>${gb(j.outsize)}</td><td>${j.result=='ok'?gb(j.insize-j.outsize):''}</td><td>${hms(j.elapsed)}</td><td>${act}</td></tr>`+(j.result=='ok'&&FOPEN.has(j.id)?finDetail(j):'');
 }
 function renderQueue(q){
  if(dragging)return;

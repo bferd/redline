@@ -797,6 +797,28 @@ def hist_clear_cancelled():
     history_write([e for e in entries if e.get('result') != 'cancelled'])
     return {'ok': True, 'cleared': len(gone)}
 
+def hist_cmp(jid):  # redline-fix39: both files side by side for a finished job
+    if not valid_id(jid):
+        raise ValueError('bad job id')
+    e = next((x for x in history() if x.get('id') == jid), None)
+    if not e or e.get('result') != 'ok':
+        raise ValueError('job not found in the finished list')
+    s = load_settings()
+    job = read_json(os.path.join(QUEUE, 'done', jid + '.json'), None) or {}
+
+    def look(p):
+        try:
+            p = safe(p, s)
+            return probe(p) if os.path.isfile(p) else None
+        except Exception:
+            return None
+    orig = None if (e.get('original_deleted') or e.get('disc')) else look(e.get('in'))
+    new = None if e.get('out_deleted') else look(e.get('out'))
+    note = 'Disc source' if e.get('disc') else 'Original deleted' if e.get('original_deleted') else '' if orig else 'Original not found'
+    ka, ks = job.get('audio'), job.get('subs')
+    return {'orig': orig, 'new': new, 'note': note, 'mode': e.get('mode'), 'disc': bool(e.get('disc')),
+            'kept_a': ka if isinstance(ka, list) else None, 'kept_s': ks if isinstance(ks, list) else None}
+
 def hist_info():  # redline-fix35
     def size(p):
         try:
@@ -2541,11 +2563,13 @@ class H(BaseHTTPRequestHandler):
                 st = status()
                 st['user'] = who(self.headers)
                 self.send(200, st)
+            elif u.path == '/hist_cmp':
+                self.send(200, hist_cmp(q('id')))
             elif u.path == '/hist_info':
                 self.send(200, hist_info())
             elif u.path == '/hist_view':
                 self.send(200, hist_view(q('what')))
-            elif u.path == '/ha':
+            elif u.path in ('/rest', '/ha'):  # redline-fix39: /rest is the name to use, /ha keeps working for anything already pointed at it
                 self.send(200, ha_status())
             elif u.path == '/browse':
                 self.send(200, browse(q('path')))
