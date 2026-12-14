@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please remove personal information from anything you paste, and never paste `settings.json`.
+        For a security problem, use the Security tab instead of this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Redline version
+      description: The image tag or commit, for example latest.
+    validations:
+      required: true
+  - type: dropdown
+    id: how-run
+    attributes:
+      label: How you run it
+      options:
+        - Docker Compose
+        - Docker run
+        - Without Docker
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: The GPU model and the driver line from `vainfo`, if the problem is about encoding.
+  - type: textarea
+    id: log
+    attributes:
+      label: Job log
+      description: From the Log link on the job, if a job failed.
+      render: text

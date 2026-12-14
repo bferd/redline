@@ -1,0 +1,15 @@
+## What this changes
+
+<!-- One or two sentences. Link the issue if there is one. -->
+
+## How you tried it
+
+<!-- Redline has no automated tests yet. Say what you ran and what you saw. -->
+
+## Checklist
+
+- [ ] One change only
+- [ ] `python3 -m py_compile server.py runner.py common.py` passes
+- [ ] No personal information, paths or host names in the change
+- [ ] The page still works on a phone screen (if the page changed)
+- [ ] README updated if a setting or feature changed

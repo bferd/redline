@@ -1,0 +1,44 @@
+# Contributing to Redline
+
+Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome.
+
+## Reporting a bug or asking for a feature
+
+Open an issue and pick the matching form. For a bug, the more of these you can include, the faster it gets fixed:
+
+- What you did, what you expected, and what happened instead.
+- The Redline version (the image tag or the commit) and how you run it (Docker, Compose, bare).
+- Your GPU and the driver shown by `vainfo` inside the container.
+- The job log, from the **Log** link on the job in the page.
+
+Please remove personal information (names, addresses, URLs, keys) from anything you paste. Never paste the contents of `settings.json`, because it can hold notification URLs and API keys.
+
+For a security problem, do not open a public issue. See [SECURITY.md](SECURITY.md).
+
+## Before you start on a pull request
+
+For anything bigger than a small fix, open an issue first so we can agree on the idea before you spend time on it.
+
+Redline is deliberately small: a Python server (`server.py`), a queue runner (`runner.py`), shared code (`common.py`) and one web page (`index.html`). Please keep it that way:
+
+- No new runtime dependencies unless there is a strong reason.
+- No hard coded paths, host names, addresses, or anything specific to one person's setup. Put such things in a setting.
+- Keep the page working on a phone screen.
+- Use plain language in the page and in messages.
+
+## Making a change
+
+1. Fork the repository and make your change on a branch.
+2. Run it and try the change by hand. Redline has no automated tests yet, so please describe in the pull request what you tried.
+3. Check that Python still compiles: `python3 -m py_compile server.py runner.py common.py`.
+4. Open a pull request against `main` and fill in the template. A draft pull request is fine while you are still working.
+
+Keep each pull request to one change, and keep commit messages short and plain.
+
+## Testing safely
+
+Use a throwaway media folder with short test clips, never your real library. Point `REDLINE_HOME` at an empty folder so your own settings and queue are not touched.
+
+## License
+
+Redline is released under the GPL-3.0 license (see [LICENSE](LICENSE)). By contributing you agree that your contribution is licensed the same way.
