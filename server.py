@@ -400,6 +400,16 @@ def ha_status():
             state = 'stalled'
     else:
         state = 'idle' if st.get('run') else 'stopped'
+    # redline-fix52: warning matches the engine light on the dial
+    warn = None
+    if cur and cur.get('phase') == 'wait_source':
+        warn = 'Waiting for source drive'
+    elif cur and cur.get('phase') == 'wait_output':
+        warn = 'Waiting for output drive'
+    elif state == 'stalled':
+        warn = 'No progress for %ds (drive or encoder stalled)' % round(cur.get('age') or 0)
+    elif not st.get('run') and st.get('stop_reason'):
+        warn = 'Queue stopped: %s' % st.get('stop_reason')
     def num(v):
         try:
             return round(float(v), 1)
@@ -414,7 +424,8 @@ def ha_status():
             'queue_length': len(st.get('queue') or []), 'free_gb': num((disk.get('free') or 0) / 1e9) if disk.get('ok') else None,
             'freed_gb': num((tot.get('freed') or 0) / 1e9), 'ready_gb': num((tot.get('ready') or 0) / 1e9),
             'films_done': tot.get('done') or 0, 'gpu_render': gpu.get('render', 0), 'gpu_video': gpu.get('video', 0),
-            'cpu': MACHINE.get('cpu'), 'host': st.get('host')}
+            'cpu': MACHINE.get('cpu'), 'host': st.get('host'),
+            'warning': bool(warn), 'warning_text': warn}
 
 def browse(path):
     s = load_settings()
