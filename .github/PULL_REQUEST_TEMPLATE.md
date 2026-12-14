@@ -4,12 +4,13 @@
 
 ## How you tried it
 
-<!-- Redline has no automated tests yet. Say what you ran and what you saw. -->
+<!-- Say what you ran and what you saw. -->
 
 ## Checklist
 
 - [ ] One change only
-- [ ] `python3 -m py_compile server.py runner.py common.py` passes
+- [ ] `python3 -m unittest discover -s tests -v` passes
+- [ ] A test added for a new feature or setting (where it makes sense)
 - [ ] No personal information, paths or host names in the change
 - [ ] The page still works on a phone screen (if the page changed)
 - [ ] README updated if a setting or feature changed
