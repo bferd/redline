@@ -9,12 +9,27 @@ Every result is verified against its source, and a before and after Compare view
 ## Features
 
 ### Library
-- Scans a folder and its subfolders, reads every video file with ffprobe, and finds DVD and Blu-ray discs (.iso files and VIDEO_TS or BDMV folders). Results are saved, so later scans only read files that changed.
-- Set the **Library folder** in Settings. It is also where the file browser opens. Blank means the whole media root. **Folders to skip** leaves folders out of the scan and the disc search: a full path skips that folder and everything in it, and a plain name skips every folder with that name.
-- Each file gets a verdict (Re-encode or Leave it) and the space it would free, decided from your "My TV and amp" settings and bitrate thresholds you can change. Stale size and bitrate tags are ignored, so a small file is not mistaken for a remux.
-- A Duplicates filter groups files with the same title and year (or season and episode) and about the same length. Editions, extras and featurettes are left out, and the length tolerance is a setting.
-- Compare shows a duplicate group side by side. Keep the files, set an edition so Plex lists them separately (the file and its subtitles are renamed to `Name (Year) {edition-X}.ext`), or delete one copy if **Allow deleting** is on.
-- A Discs filter lists the discs found, with their size and whether a video file sits next to them, so you can see which still need a rip or a re-encode.
+The Library lists every video in one folder tree, with a verdict for each file.
+
+**Scanning**
+- Set the **Library folder** in Settings. Blank means the whole media root. The file browser opens there too.
+- Redline reads each video with ffprobe and also finds DVD and Blu-ray disc images and folders.
+- Results are saved, so later scans only read files that changed.
+- **Folders to skip** leaves folders out. Enter a full path to skip one folder, or a plain name to skip every folder with that name.
+
+**Verdicts**
+- Each file is marked Re-encode or Leave it, with the space it would free.
+- The verdict comes from your "My TV and amp" settings and the bitrate thresholds, which you can change.
+- Wrong size and bitrate tags in the file are ignored, so a small file is not mistaken for a remux.
+
+**Filters**
+- **Duplicates** groups files with the same title and year (or season and episode) and about the same length. The length tolerance is a setting. Extras and featurettes are left out.
+- **Discs** lists the discs found, with their size and whether a video file sits next to them. That shows which discs still need a rip or a re-encode.
+
+**Compare and editions**
+- **Compare** shows a duplicate group side by side.
+- Give each file a Plex-readable edition tag so Plex lists them separately.
+- Or delete one copy, if **Allow deleting** is on.
 
 ![Library](docs/library.png)
 
