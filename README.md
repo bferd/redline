@@ -68,6 +68,7 @@ Every result is verified against its source, and a before and after Compare view
 ### Notifications and REST endpoint
 - Notifications through [Apprise](https://github.com/caronc/apprise) (to a very large number of services, including Telegram, Discord, Slack, Pushover, ntfy, Gotify, Home Assistant and email) when a job starts, finishes or fails, and when the queue finishes.
 - A small REST endpoint (`/rest`) that returns JSON, for a Home Assistant sensor or any other tool.
+- A webhook (Settings, Notifications) that posts each event as JSON to any http or https address, for example a Home Assistant webhook trigger. Events: started, done, failed, queue stopped and queue finished.
 
 ## Requirements
 
