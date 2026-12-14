@@ -510,7 +510,7 @@ async function tick(){
  $('runNote').textContent=s.run?(s.queue.length||c?'Running':'Running, waiting for jobs'):(s.queue.length?'Stopped':'');
  renderQueue(s.queue);
  $('procSec').hidden=!c&&!$('phase').textContent;$('finSec').hidden=!s.history.length;bulkBtnUI(s);$('clrCanBtn').hidden=!s.history.some(h=>h.result=='cancelled');
- const hk=s.history.map(j=>j.id+j.result+(j.original_deleted?1:0)).join();if(hk!==lastHist){if(lastHist!==null&&LIB&&$('libBox').open)loadLib();lastHist=hk;}
+ const hk=s.history.map(j=>j.id+j.result+(j.original_deleted?1:0)).join();if(hk!==lastHist){if(lastHist!==null&&LIB){if($('libBox').open)loadLib();else LIBSTALE=true;}lastHist=hk;}
  $('hist').innerHTML=s.history.length?'<table><tr><th>File</th><th>Result</th><th>Check</th><th>Original</th><th>New</th><th>Saved</th><th>Time</th><th></th></tr>'+s.history.map(histRow).join('')+'</table>':'None yet';
 }
 const LEDN=15;let ledReady=false,LEDV=0;
@@ -1035,8 +1035,8 @@ function xsStopA(){cancelAnimationFrame(XAraf);if(XA){XA.pause();XA.removeAttrib
 async function xsAdd(){if(!XTD)return;const id=XT,t=XTD,w=xsWfor(t),m=$('xsAct');let saved='';
  if($('xsSv')&&$('xsSv').checked){m.innerHTML='<span class="muted">Saving...</span>';try{const r=await api('subs_save',{id,which:w,shift:XFT,scale:XSP,outname:xsD()?$('oname').value:undefined});m.innerHTML='<span class="ok">Saved as '+esc(fname(r.saved))+'. Not added to this job.</span>';return;}catch(e){m.innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}}
  if(XS.some(x=>x.id==id&&x.which==w&&(x.shift||0)==XFT&&(x.scale||1)==XSP)){m.innerHTML='<span class="muted">Already added to this job.'+esc(saved)+'</span>';return;}
- XS.push({id,which:w,lang:t.lang,lang_name:t.lang_name,hi:t.hi,forced:t.forced,release:t.release,offset:w=='synced'?t.offset:0,shift:XFT,scale:XSP,title:xsName(t)});xsList();
- m.innerHTML='<span class="ok">Added. It goes in after the kept subtitle tracks.'+esc(saved)+'</span>';}/*redline-fix2*/
+ XS.push({id,which:w,lang:t.lang,lang_name:t.lang_name,hi:t.hi,forced:t.forced,release:t.release,offset:w=='synced'?t.offset:0,shift:XFT,scale:XSP,title:xsName(t)});xsList();xsClose();}/*redline-fix2*/
+function xsClose(){/*redline-fix49*/xsStopA();clearTimeout(XTt);XT=null;XTD=null;XCUE={};const el=$('xsTask');if(el){el.hidden=true;el.innerHTML='';}}
 function xsList(){const el=$('xsList');if(!el)return;if(!XS.length){el.innerHTML='';return;}
  el.innerHTML='<table><tr><th>Added</th><th>Name</th><th>Timing</th><th></th></tr>'+XS.map((x,i)=>`<tr><td>${esc(x.lang_name)}${x.forced?' (forced)':''}</td><td><input type="text" value="${esc(x.title||'')}" maxlength="200" placeholder="No name" aria-label="Name for added subtitle ${i+1}" oninput="XS[${i}].title=this.value"></td><td class="muted">${x.which=='synced'&&x.offset?'adjusted, '+xsOff(x.offset):'original'}${x.shift?', moved '+Math.abs(x.shift).toFixed(1)+' s '+(x.shift>0?'later':'earlier'):''}${x.scale&&x.scale!=1?', speed '+((x.scale-1)*100>0?'+':'')+((x.scale-1)*100).toFixed(2)+'%':''}</td><td><button class="icon x" title="Remove" onclick="XS.splice(${i},1);xsList()">&#10005;</button></td></tr>`).join('')+'</table>';}
 function xsJob(){return XS.map(x=>({id:x.id,which:x.which,file:x.file,lang:x.lang,hi:x.hi,forced:x.forced,release:x.release,offset:x.offset,shift:x.shift,scale:x.scale,title:x.title}));}
@@ -1137,6 +1137,7 @@ let lastEmpty=null;
 function autoAdd(s){}
 
 // ---------- library ----------
+let LIBSTALE=false;/*redline-fix49*/
 let LIB=null,LROWS=[],wasScanning=false,LOPEN=new Set(),LSORT={k:'saves',d:-1};
 const LCOLS=[['file','File'],['video','Video'],['size','Size'],['verdict','Verdict'],['saves','Saves']];
 const libDone=r=>{const d=r.dn||{},dt=d.finished?new Date(d.finished*1000):null,t=dt?dt.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'',s=dt?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dt.getMonth()]+'/'+String(dt.getDate()).padStart(2,'0')+'/'+String(dt.getFullYear()%100).padStart(2,'0'):'';return '<div style="margin-top:5px"><span class="badge ok" title="Made by Redline'+(t?' on '+esc(t):'')+(d.by?' for '+esc(d.by):'')+'">Done in Redline'+(s?' '+s:'')+'</span></div>'+(d.by?'<div class="muted">by '+esc(d.by)+'</div>':'');};/*redline-fix37*/
@@ -1144,8 +1145,8 @@ const keptLabel=r=>(r.k&&r.k.mode=='encode'?'Re-encoded':r.k&&r.k.mode=='copy'?'
 const lvLabel=r=>r.kind=='kept'?keptLabel(r):r.kind=='error'?'Could not read':r.R.verdict[1];
 const LKEY={file:r=>r.f.path.toLowerCase(),video:r=>r.v?(r.v.height||0)*10+(r.v.dv?2:r.v.transfer=='smpte2084'?1:0):-1,size:r=>r.f.size||0,verdict:r=>lvLabel(r).toLowerCase(),saves:r=>r.saves};
 function libSort(k){LSORT=LSORT.k==k?{k,d:-LSORT.d}:{k,d:(k=='size'||k=='saves'||k=='video')?-1:1};renderLib();}/*redline-fix18*/
-$('libBox').addEventListener('toggle',()=>{if($('libBox').open&&!LIB)loadLib();});
-async function loadLib(){$('libtable').innerHTML='Loading...';
+$('libBox').addEventListener('toggle',()=>{if($('libBox').open&&(!LIB||LIBSTALE))loadLib();});
+async function loadLib(){LIBSTALE=false;$('libtable').innerHTML='Loading...';
  try{LIB=await api('library');}catch(e){$('libtable').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
  LROWS=LIB.files.map(f=>{if(f.error||!f.streams)return {f,kind:'error',saves:0};
   const P=fillSizes({path:f.path,size:f.size,duration:f.duration,streams:f.streams.map(s=>({...s}))});const R=recommend(P);
@@ -1285,7 +1286,7 @@ function scanUI(sc){if(!sc)return;
  else if(sc.error)t='Scan stopped: '+sc.error;
  else if(sc.finished)t=`Last scan finished ${new Date(sc.finished*1000).toLocaleString()}, took ${hms(sc.finished-sc.started)}. Read ${sc.probed} new or changed files, the rest came from the cache.`;
  $('scanst').textContent=t;
- if(wasScanning&&!sc.running&&$('libBox').open)loadLib();
+ if(wasScanning&&!sc.running){if($('libBox').open)loadLib();else if(LIB)LIBSTALE=true;}
  const lb=$('libBtn'),lc=$('libCnt');/*redline-fix46*/
  if(lb&&lc){lb.classList.toggle('scn',!!sc.running);lc.hidden=!sc.running;lc.textContent=sc.running?(sc.phase=='listing'?sc.listed:sc.done).toLocaleString():'';lb.title=sc.running?(sc.phase=='listing'?'Scanning the library: finding video files, '+sc.listed.toLocaleString()+' so far':'Scanning the library: '+sc.done.toLocaleString()+' of '+sc.total.toLocaleString()+' files'):'';}
  wasScanning=sc.running;}
