@@ -31,7 +31,9 @@ Redline is deliberately small: a Python server (`server.py`), a queue runner (`r
 1. Fork the repository and make your change on a branch.
 2. Run it and try the change by hand. Redline has no automated tests yet, so please describe in the pull request what you tried.
 3. Check that Python still compiles: `python3 -m py_compile server.py runner.py common.py`.
-4. Open a pull request against `main` and fill in the template. A draft pull request is fine while you are still working.
+4. Open a pull request against the `development` branch (not `main`) and fill in the template. A draft pull request is fine while you are still working.
+
+Work is collected on `development`. When it has been tried and is ready, it is merged into `main`, and that builds the published image.
 
 Keep each pull request to one change, and keep commit messages short and plain.
 
