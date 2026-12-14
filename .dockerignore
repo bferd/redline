@@ -5,3 +5,4 @@ docs
 .gitignore
 docker-compose.yml
 fonts-licenses
+tests
