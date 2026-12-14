@@ -31,11 +31,19 @@ Redline is deliberately small: a Python server (`server.py`), a queue runner (`r
 1. Fork the repository and make your change on a branch.
 2. Run it and try the change by hand, and describe in the pull request what you tried.
 3. Run the smoke tests from the repository root: `python3 -m unittest discover -s tests -v`. They start the real server on a free port with a temporary config folder, use only the Python standard library, and take a few seconds. If you add a feature or setting, add a test for it in `tests/test_smoke.py`.
-4. Open a pull request against the `development` branch (not `main`) and fill in the template. A draft pull request is fine while you are still working.
+4. Open a pull request against the `development` branch (not `main`, and a check fails any pull request that targets `main`). Fill in every section of the template, including AI use. A draft pull request is fine while you are still working.
 
 Work is collected on `development`. When it has been tried and is ready, it is merged into `main`, and that builds the published image.
 
 Keep each pull request to one change, and keep commit messages short and plain.
+
+## Using AI tools
+
+AI tools are fine to use. In the pull request, say which tool you used and what it did. You are responsible for the change, so read all of it and try it yourself before you open the pull request. Pull requests that are unread or untried AI output will be closed. If you use an AI coding tool, it should follow [AGENTS.md](AGENTS.md).
+
+## Automatic checks
+
+Every pull request runs three checks: the smoke tests, a check that the target branch is `development`, and a check that the sections "What this changes", "How you tried it" and "AI use" of the template are filled in. Fix any that fail before asking for a review.
 
 ## Testing safely
 

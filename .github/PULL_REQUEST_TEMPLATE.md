@@ -6,6 +6,10 @@
 
 <!-- Say what you ran and what you saw. -->
 
+## AI use
+
+<!-- Write "None", or say which tool you used and what it did (for example, wrote the first draft of a function). You are responsible for the change either way, so read and try all of it. -->
+
 ## Checklist
 
 - [ ] One change only

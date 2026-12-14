@@ -1,0 +1,48 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only development goes into main
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$BASE" = "main" ] && { [ "$HEAD" != "development" ] || [ "$FORK" = "true" ]; }; then
+            echo "::error::Open pull requests against development. Only development goes into main."
+            exit 1
+          fi
+          echo "The target branch is fine."
+
+  template:
+    runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      - name: Check the template is filled in
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - << 'PY'
+          import os, re, sys
+          body = os.environ.get("PR_BODY") or ""
+          body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+          need = ["What this changes", "How you tried it", "AI use"]
+          bad = []
+          for name in need:
+              m = re.search(r"^##\s+" + re.escape(name) + r"\s*\n(.*?)(?=^##\s|\Z)", body, flags=re.S | re.M)
+              if not m or not m.group(1).strip():
+                  bad.append(name)
+          if bad:
+              print("::error::Fill in these sections of the pull request template: " + ", ".join(bad))
+              sys.exit(1)
+          print("The template is filled in.")
+          PY
