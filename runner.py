@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Queue runner: takes jobs from the queue in order and runs them one at a time.
-import os, queue, shutil, signal, subprocess, threading, time
+import datetime, os, queue, shutil, signal, socket, subprocess, threading, time
 from common import *
 
 def runner_state(state, **extra):
@@ -24,16 +24,28 @@ OUTBOX = queue.Queue()
 def outbox_worker():
     # one sender thread, so notifications arrive in order and never hold up the queue
     while True:
-        urls, title, body = OUTBOX.get()
-        ok, msg = notify(urls, title, body)
-        if not ok:
-            with open(os.path.join(LOGS, 'notify.log'), 'a') as f:
-                f.write('%s %s: %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), title, msg))
+        urls, title, body, hook = OUTBOX.get()
+        for ok, msg in ([notify(urls, title, body)] if urls else []) + ([webhook_post(*hook)] if hook else []):
+            if not ok:
+                with open(os.path.join(LOGS, 'notify.log'), 'a') as f:
+                    f.write('%s %s: %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), title, msg))
 
-def send(kind, title, body):
+def gbr(b):
+    return round((b or 0) / 1e9, 2)
+
+def send(kind, title, body, job=None, event=None, extra=None):
+    # redline-fix53: the same four notify_ switches also decide which events go to the webhook
     s = load_settings()
-    if s['notify_' + kind] and s['notify_urls']:
-        OUTBOX.put((s['notify_urls'], title, body))
+    if not s['notify_' + kind]:
+        return
+    hook = None
+    if s['webhook_url']:
+        data = {'event': event or {'queue': 'queue_finished'}.get(kind, kind), 'title': title, 'message': body, 'job': job,
+                'host': socket.gethostname(), 'time': datetime.datetime.now().astimezone().isoformat(timespec='seconds')}
+        data.update(extra or {})
+        hook = (s['webhook_url'], data)
+    if s['notify_urls'] or hook:
+        OUTBOX.put((s['notify_urls'], title, body, hook))
 
 def notify_job(e):
     name = os.path.basename(e.get('out') or e.get('in') or e.get('id', 'job'))
@@ -41,10 +53,11 @@ def notify_job(e):
         body = '%s to %s, saved %s in %s. %s' % (fmt_size(e.get('insize')), fmt_size(e.get('outsize')),
                fmt_size((e.get('insize') or 0) - (e.get('outsize') or 0)), fmt_time(e.get('elapsed')),
                'Verified.' if e.get('verified') else 'Verify FAILED: ' + '; '.join(e.get('verify_notes', [])))
-        send('done', 'Encode finished: ' + name, body)
+        send('done', 'Encode finished: ' + name, body, job=name, extra={'insize_gb': gbr(e.get('insize')), 'outsize_gb': gbr(e.get('outsize')),
+             'saved_gb': gbr((e.get('insize') or 0) - (e.get('outsize') or 0)), 'elapsed_seconds': int(e.get('elapsed') or 0), 'verified': bool(e.get('verified'))})
     elif e['result'] == 'failed':
         why = e.get('error') or ('ffmpeg exited with code %s' % e['rc'] if e.get('rc') else 'see the job log')
-        send('failed', 'Encode failed: ' + name, why)
+        send('failed', 'Encode failed: ' + name, why, job=name, extra={'error': why})
 
 def queue_running():
     return bool(read_json(CONTROL, {}).get('run'))
@@ -161,7 +174,8 @@ def run_job(jid, s):
     cur = {'job': jid, 'in': job['input'], 'out': final, 'duration': job.get('src_duration', 0),
            'insize': job.get('src_size', 0), 'start': time.time(), 'log': logf, 'phase': 'checking', 'pid': None}
     write_json(CURRENT, cur)
-    send('started', 'Encode started: ' + os.path.basename(final), 'Source %s.' % fmt_size(job.get('src_size')))  # redline-fix10
+    send('started', 'Encode started: ' + os.path.basename(final), 'Source %s.' % fmt_size(job.get('src_size')),
+         job=os.path.basename(final), extra={'insize_gb': gbr(job.get('src_size'))})  # redline-fix10
     entry = {'id': jid, 'in': job['input'], 'out': final, 'insize': job.get('src_size', 0), 'outsize': 0,
              'mode': job.get('mode'), 'result': 'failed', 'verified': False, 'verify_notes': [],
              'original_deleted': False, 'started': time.time(), 'disc': job.get('disc')}
@@ -344,7 +358,7 @@ def main():
             if problem:
                 write_json(CONTROL, {'run': False, 'reason': problem})
                 runner_state('idle')
-                send('failed', 'Encode queue stopped', problem + '. Fix it, then press Start.')
+                send('failed', 'Encode queue stopped', problem + '. Fix it, then press Start.', event='queue_stopped', extra={'reason': problem})
                 had_work = False
                 continue
             if in_quiet_window(s):
@@ -366,7 +380,8 @@ def main():
                 ok = [e for e in h if e.get('result') == 'ok']
                 saved = sum((e.get('insize') or 0) - (e.get('outsize') or 0) for e in ok)
                 failed = len([e for e in h if e.get('result') == 'failed'])
-                send('queue', 'Encode queue finished', '%d done, %d failed, saved %s.' % (len(ok), failed, fmt_size(saved)))
+                send('queue', 'Encode queue finished', '%d done, %d failed, saved %s.' % (len(ok), failed, fmt_size(saved)),
+                     extra={'done': len(ok), 'failed': failed, 'saved_gb': gbr(saved)})
             had_work = False
             runner_state('idle')
         time.sleep(2)

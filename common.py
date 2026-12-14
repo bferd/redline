@@ -56,6 +56,7 @@ DEFAULTS = {
     'notify_failed': True,
     'notify_queue': True,
     'notify_started': False,  # redline-fix10
+    'webhook_url': '',  # redline-fix53
     'logout_url': '',
     'allowed_clients': '',
     'listen_address': '0.0.0.0',
@@ -417,6 +418,10 @@ def save_settings(new):
             out[k] = 0
         if out[k] not in rates:
             raise ValueError('Dialogue Leveler bitrate must be one of %s kb/s' % ', '.join(map(str, rates)))
+    hook = str(new.get('webhook_url', s['webhook_url'])).strip()  # redline-fix53
+    if hook and (len(hook) > 500 or not re.match(r'https?://\S+$', hook)):
+        raise ValueError('webhook URL must start with http:// or https:// and be on one line')
+    out['webhook_url'] = hook
     out['logout_url'] = str(new.get('logout_url', s['logout_url'])).strip()
     if out['logout_url'] and not re.match(r'https?://\S+$', out['logout_url']):
         raise ValueError('logout URL must start with http:// or https://')
@@ -472,6 +477,17 @@ def gpu_name(dev):
         cpu = ' '.join(cpu.split())
         name = name.replace('GPU', 'integrated GPU', 1) + (', built into ' + cpu if cpu else '')
     return name
+
+def webhook_post(url, payload):
+    # redline-fix53: POST one JSON message; returns (ok, message)
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST',
+                                     headers={'Content-Type': 'application/json', 'User-Agent': 'Redline'})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return True, 'HTTP %d' % r.status
+    except Exception as e:
+        return False, str(e)[:300]
 
 def notify(urls, title, body):
     # send through the Apprise CLI; returns (ok, message)

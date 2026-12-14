@@ -172,10 +172,24 @@ def library():
     return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, [])}
 
 def notify_test(r):
-    ok, msg = notify(r.get('urls', ''), 'Redline test', 'Test notification from Redline on %s.' % socket.gethostname())
-    if not ok:
-        raise ValueError(msg)
-    return {'ok': True, 'message': msg}
+    import datetime
+    urls, hook, msgs = str(r.get('urls', '')), str(r.get('webhook', '')).strip(), []  # redline-fix53: the webhook is tested too
+    if not urls.strip() and not hook:
+        raise ValueError('no notification URLs set')
+    if urls.strip():
+        ok, msg = notify(urls, 'Redline test', 'Test notification from Redline on %s.' % socket.gethostname())
+        if not ok:
+            raise ValueError(msg)
+        msgs.append(msg)
+    if hook:
+        if len(hook) > 500 or not re.match(r'https?://\S+$', hook):
+            raise ValueError('webhook URL must start with http:// or https:// and be on one line')
+        ok, msg = webhook_post(hook, {'event': 'test', 'title': 'Redline test', 'message': 'Test message from Redline on %s.' % socket.gethostname(),
+                                      'job': None, 'host': socket.gethostname(), 'time': datetime.datetime.now().astimezone().isoformat(timespec='seconds')})
+        if not ok:
+            raise ValueError('webhook: ' + msg)
+        msgs.append('webhook ' + msg)
+    return {'ok': True, 'message': ' '.join(msgs)}
 
 def disk_watch():
     # checked in the background, so a hung network mount never blocks the page
@@ -417,6 +431,16 @@ def ha_status():
             return None
     disk, tot, gpu = st.get('disk') or {}, (st.get('totals') or {}).get('all') or {}, st.get('machine', {}).get('gpu') or {}
     eta = cur.get('eta') if cur else None
+    # redline-fix53: finish times, queue totals, failures and the running job's sizes
+    import datetime
+    def iso(t):
+        return datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec='seconds')
+    est = st.get('estimate') or {}
+    cs = job_summary(cur.get('job')) if cur and cur.get('job') else None
+    insz, proj = (cur.get('insize') or 0) if cur else 0, (cs or {}).get('projected') or 0
+    bad = [e for e in history() if e.get('result') == 'failed']
+    last = max(bad, key=lambda e: e.get('finished') or 0) if bad else None
+    err = (last.get('error') or ('ffmpeg exited with code %s' % last['rc'] if last.get('rc') else 'see the job log')) if last else None
     return {'state': state, 'working': bool(cur), 'queue_started': bool(st.get('run')), 'stop_reason': st.get('stop_reason'),
             'job': os.path.basename(cur.get('out') or '') if cur else None,
             'percent': num(cur.get('percent')) if cur else None, 'eta_seconds': int(eta) if eta else None,
@@ -425,7 +449,16 @@ def ha_status():
             'freed_gb': num((tot.get('freed') or 0) / 1e9), 'ready_gb': num((tot.get('ready') or 0) / 1e9),
             'films_done': tot.get('done') or 0, 'gpu_render': gpu.get('render', 0), 'gpu_video': gpu.get('video', 0),
             'cpu': MACHINE.get('cpu'), 'host': st.get('host'),
-            'warning': bool(warn), 'warning_text': warn}
+            'warning': bool(warn), 'warning_text': warn,
+            'eta_at': iso(st['now'] + eta) if eta else None,
+            'queue_eta_seconds': int(est['left']) if est.get('known') else None, 'queue_eta_at': iso(est['finish']) if est.get('known') else None,
+            'queue_size_gb': num(sum((q.get('src_size') or 0) for q in st.get('queue') or []) / 1e9),
+            'queue_frees_gb': num((est.get('frees') or 0) / 1e9) if est.get('has') else None,
+            'films_failed': len(bad), 'last_error': err,
+            'last_error_job': os.path.basename(last.get('out') or last.get('in') or str(last.get('id'))) if last else None,
+            'last_error_at': iso(last['finished']) if last and last.get('finished') else None,
+            'input_gb': num(insz / 1e9) if cur else None, 'output_gb': num((cur.get('outsize') or 0) / 1e9) if cur else None,
+            'projected_gb': num(proj / 1e9) if proj else None, 'size_ratio': round(proj / insz, 2) if proj and insz else None}
 
 def browse(path):
     s = load_settings()

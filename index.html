@@ -1349,6 +1349,7 @@ const FIELDS=[
  ['subs_langs','text','Subtitle languages','OpenSubtitles codes to search, comma separated, for example en or en,fr,pt-br.'],
  ['subs_tool','text','ffsubsync command','Checks subtitle timing against the film\'s audio. A command on the PATH or a full path.'],
  ['notify_urls','textarea','Apprise URLs','One per line. Any service Apprise supports, for example mailtos://, ntfy://, discord://, tgram://. For a webhook use json://host/path (or hassios:// for Home Assistant). See github.com/caronc/apprise/wiki. Live status for sensors is at /rest.']/*redline-fix10*/,
+ ['webhook_url','text','Webhook URL','Optional. Redline posts a JSON message to this address for each event switched on below: event (started, done, failed, queue_stopped or queue_finished), title, message, job, host and time, plus sizes or an error where they apply. In Home Assistant, make an automation with a Webhook trigger and paste its URL here. Needs the runner restarted once after the update.'],/*redline-fix53*/
  ['notify_started','check','Notify when a job starts','Needs the runner restarted once after the update.'],
  ['notify_done','check','Notify when a job finishes',''],
  ['notify_failed','check','Notify when a job fails or the queue stops',''],
@@ -1371,15 +1372,15 @@ const SECS=[
  ['gear','My TV and amp',true,['play_dv','play_ac3','play_eac3','play_truehd','play_atmos','play_dts','play_dtshd','play_dtshd_hr','play_dtsx']],
  ['level','Dialogue Leveler',false,['level_preset','level_target','level_lufs','level_eac3','level_aac','level_center','level_threshold','level_ratio','level_attack','level_release']],
  ['subs','Subtitles',false,['subs_key','subs_user','subs_pass','subs_langs','subs_names','subs_tool']],
- ['notify','Notifications',false,['notify_urls','notify_started','notify_done','notify_failed','notify_queue']],
+ ['notify','Notifications',false,['notify_urls','webhook_url','notify_started','notify_done','notify_failed','notify_queue']],
  ['access','Access',false,['logout_url','allowed_clients','listen_address']],
 ];
 // a field shows only when its rule holds: "key" = box ticked, "key=value" = equals, "key*" = not empty
-const SDEP={quiet_start:'quiet_enabled',quiet_end:'quiet_enabled',level_lufs:'level_target=custom',level_center:'level_preset=custom',level_threshold:'level_preset=custom',level_ratio:'level_preset=custom',level_attack:'level_preset=custom',level_release:'level_preset=custom',subs_pass:'subs_user*',notify_done:'notify_urls*',notify_failed:'notify_urls*',notify_queue:'notify_urls*'};
-const SWIDE=['media_root','library_dir','notify_urls','allowed_clients','logout_url'];
+const SDEP={quiet_start:'quiet_enabled',quiet_end:'quiet_enabled',level_lufs:'level_target=custom',level_center:'level_preset=custom',level_threshold:'level_preset=custom',level_ratio:'level_preset=custom',level_attack:'level_preset=custom',level_release:'level_preset=custom',subs_pass:'subs_user*',notify_done:'notify_urls|webhook_url*',notify_failed:'notify_urls|webhook_url*',notify_queue:'notify_urls|webhook_url*'};
+const SWIDE=['media_root','library_dir','notify_urls','webhook_url','allowed_clients','logout_url'];
 const SOPEN={};
 function sDeps(){document.querySelectorAll('#settings [data-dep]').forEach(w=>{const r=w.dataset.dep;let ok;
- if(r.endsWith('*')){const k=r.slice(0,-1),e=$('s_'+k);ok=!!e&&(e.value.trim()!==''||(!!S[k+'_set']&&!e.dataset.dirty));}
+ if(r.endsWith('*')){ok=r.slice(0,-1).split('|').some(k=>{const e=$('s_'+k);return !!e&&(e.value.trim()!==''||(!!S[k+'_set']&&!e.dataset.dirty));});}
  else if(r.includes('=')){const [k,v]=r.split('=');const e=$('s_'+k);ok=!!e&&e.value==v;}
  else{const e=$('s_'+r);ok=!!e&&e.checked;}
  w.hidden=!ok;});}
@@ -1395,7 +1396,7 @@ async function loadSettings(){
   return `<div class="sf${SWIDE.includes(k)?' wide':''}"${SDEP[k]?` data-dep="${SDEP[k]}"`:''}>${t=='check'?'':`<label for="s_${k}">${esc(l)}</label>`}${inp}${h?`<div class="help">${esc(h)}</div>`:''}</div>`;};
  $('settings').innerHTML=`<div class="muted">ffmpeg: ${d.ffmpeg?'<span class="ok">found</span>':'<span class="bad">not found (nothing can run)</span>'} &middot; ffprobe: ${d.ffprobe?'<span class="ok">found</span>':'<span class="bad">not found (files cannot be read or added)</span>'} &middot; apprise: ${d.apprise?'<span class="ok">found</span>':'<span class="warn">not found (notifications will not be sent)</span>'} &middot; mkvpropedit: ${d.mkvpropedit?'<span class="ok">found</span>':'<span class="warn">not found (bitrate tags will not be refreshed)</span>'} &middot; ffsubsync: ${d.ffsubsync?'<span class="ok">found</span>':'<span class="warn">not found (subtitle timing will not be checked)</span>'} &middot; GPU in use: ${!d.device_in_use?'<span class="bad">none found (re-encode jobs cannot run, copy jobs still can)</span>':d.device_ok?'<span class="ok">'+esc(d.device_name)+'</span> ('+esc(d.device_in_use)+', VAAPI)':'<span class="bad">'+esc(d.device_in_use)+' does not exist (re-encode jobs cannot run)</span>'}</div>
  ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open${id=='fin'?';if(this.open)histLoad()':''}"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}${id=='fin'?'<div id="hbody" class="sf wide muted">Loading...</div><div class="sf wide"><label>Kept duplicate groups</label><div class="help">Groups you chose to keep as they are, so they no longer show as duplicates.</div><div class="lvrow" style="margin-top:6px"><button class="danger" onclick="dupReset()">Reset kept groups</button></div></div>':''}</div></details>`).join('')}
-  <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
+  <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls|webhook_url*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
  $('settings').oninput=$('settings').onchange=sDeps;sDeps();if('fin' in SOPEN?SOPEN.fin:true)histLoad();}
 const fmtB=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';/*redline-fix35*/
 async function histLoad(){const b=$('hbody');if(!b)return;
@@ -1413,7 +1414,7 @@ async function histClear(k,n){if(!n){$('hv_'+k).innerHTML='<span class="muted">N
  if(!confirm(k=='jobs'?'Delete '+n+' saved job files? Films Redline made will lose their Done in Redline badge.':'Clear the finished list history ('+n+' entries)? The films themselves are not touched.'))return;
  try{await api(k=='jobs'?'hist_clear_jobs':'clear',{});lastQueue='';LIB=null;if($('libBox').open)loadLib();await histLoad();tick();}catch(e){$('hv_'+k).innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function testNotify(){$('smsg').innerHTML='<span class="muted">Sending...</span>';
- try{const r=await api('notify_test',{urls:$('s_notify_urls').value});$('smsg').innerHTML='<span class="ok">Sent</span>';}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
+ try{const r=await api('notify_test',{urls:$('s_notify_urls').value,webhook:$('s_webhook_url').value});$('smsg').innerHTML='<span class="ok">Sent</span>';}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function saveSettings(){const o={};FIELDS.forEach(([k,t])=>{if(t=='head')return;const e=$('s_'+k);if(t=='secret'&&!e.dataset.dirty)return;o[k]=t=='check'?e.checked:e.value;});
  if(o.delete_original_enabled&&!S.delete_original_enabled&&!confirm('Turn on deleting originals? Each delete still asks twice.'))return;
  try{await api('settings',o);await loadSettings();$('smsg').innerHTML='<span class="ok">Saved</span>';browse('');LIB=null;if($('libBox').open)loadLib();}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
