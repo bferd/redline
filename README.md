@@ -24,7 +24,7 @@ The Library lists every video in one folder tree, with a verdict for each file.
 
 **Filters**
 - **Duplicates** groups files with the same title and year (or season and episode) and about the same length. The length tolerance is a setting. Extras and featurettes are left out.
-- **Discs** lists the discs found, with their size and whether a video file sits next to them. That shows which discs still need a rip or a re-encode.
+- **Discs** shows every DVD and Blu-ray found, with its size and the video files that likely came from it. Open a row to see the match score, compare the video with what Redline would make, or delete it to make a better rip.
 
 **Compare and editions**
 - **Compare** shows a duplicate group side by side.
@@ -74,6 +74,10 @@ The Library lists every video in one folder tree, with a verdict for each file.
 - Copy to MKV or re-encode to HEVC, with deinterlacing for DVD video. LPCM audio is saved as FLAC.
 - Measured bitrates per stream and a projected size that follows the tracks you keep.
 - Track naming, subtitle preview, the Dialogue Leveler and subtitle search work as for any other job.
+- A multi-disc set (for example DVD 1, DVD 2, DVD 3) can be queued as one set of parts.
+- Choose the output folder, or put the file in a new folder named like the movie. Redline suggests an optional path and title to keep your files organized.
+- Optional Target bitrate SD in Settings.
+- Optionally overwrite an existing file, only after the new file passes the check.
 
 ### Queue
 - Quiet hours, so encoding only runs when you want it to.
