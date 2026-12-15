@@ -198,7 +198,7 @@ def run_job(jid, s):
             note(logf, 'Cancelled while waiting for drives')
             done('cancelled', 'removed')
         return
-    if os.path.exists(final):
+    if os.path.exists(final) and not job.get('overwrite'):  # redline-fix56
         note(logf, 'Output file already exists, not overwriting: ' + final)
         done('failed', 'failed')
         return
@@ -292,8 +292,14 @@ def run_job(jid, s):
         entry['outsize'] = os.path.getsize(tmp)
     except OSError:
         pass
+    if os.path.exists(final) and job.get('overwrite') and ok:  # redline-fix56: the new file passed the check, so it replaces the old one in a single step
+        note(logf, 'Replacing the existing file: ' + final)
+        os.replace(tmp, final)
+        note(logf, 'Saved ' + final)
+        done('ok', 'done', rc)
+        return
     if os.path.exists(final):
-        note(logf, 'Output file appeared while encoding, leaving result as ' + tmp)
+        note(logf, ('The new file did not pass the check, so the existing file was kept. The new file is left as ' if job.get('overwrite') else 'Output file appeared while encoding, leaving result as ') + tmp)
         entry['out'] = tmp
         done('failed', 'failed', rc)
         return

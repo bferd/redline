@@ -515,7 +515,7 @@ async function tick(){
   <button class="danger" onclick="cancelJob()">Cancel job</button><button class="danger" onclick="requeueJob()">Cancel and re-queue</button></div>`;
   logFill(c,_ps,_pb);
  }
- const rb=$('runBtn');rb.textContent=s.run?'Stop after current job':'Start';
+ const rb=$('runBtn');rb.textContent=s.run?(c?'Stop after current job':'Stop'):'Start';/*redline-fix56*/
  $('runNote').textContent=s.run?(s.queue.length||c?'Running':'Running, waiting for jobs'):(s.queue.length?'Stopped':'');
  renderQueue(s.queue);
  $('procSec').hidden=!c&&!$('phase').textContent;$('finSec').hidden=!s.history.length;bulkBtnUI(s);$('clrCanBtn').hidden=!s.history.some(h=>h.result=='cancelled');
@@ -711,7 +711,7 @@ function recommend(P){
  const v=P.streams.find(s=>s.type=='video'),A=P.streams.filter(s=>s.type=='audio'),T=P.streams.filter(s=>s.type=='subtitle');
  const R={notes:[],why:{},audio:[],subs:[],video:'copy',bitrate:+S.target_1080||8};
  const h=v?(v.height||0):0,w=v?(v.width||0):0;
- const tier=(h>=1600||w>=3000)?{n:'4K',t:+S.target_2160}:(h>=900||w>=1800)?{n:'1080p',t:+S.target_1080}:(h>=650||w>=1200)?{n:'720p',t:+S.target_720}:{n:'SD',t:0};
+ const tier=(h>=1600||w>=3000)?{n:'4K',t:+S.target_2160}:(h>=900||w>=1800)?{n:'1080p',t:+S.target_1080}:(h>=650||w>=1200)?{n:'720p',t:+S.target_720}:{n:'SD',t:+S.target_480||0};
  if(tier.t)R.bitrate=tier.t;
  let vbr=v&&v.bitrate?v.bitrate/1e6:null;
  if(!vbr&&v&&v.size&&P.duration)vbr=v.size*8/P.duration/1e6;
@@ -831,7 +831,9 @@ async function openFile(path,job){
  <div id="xsBox" hidden><div class="xsrow"><input type="text" id="xsQ" placeholder="Title or IMDb number" aria-label="Title or IMDb number" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsY" placeholder="Year" aria-label="Year" inputmode="numeric" maxlength="4" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsL" placeholder="en" aria-label="Languages" title="Languages, comma separated, for example en or en,fr" onkeydown="if(event.key=='Enter')xsSearch()"><button onclick="xsSearch()">Search</button></div>
  <div id="xsMsg"></div><div id="xsRes"></div><div id="xsTask" hidden></div></div>
  <h3>Output</h3><input id="oname" oninput="nameEdited=true;calc()">
- <div class="muted" style="margin:6px 0">Written next to the original as a hidden partial file, renamed when finished and verified.</div>
+ <div class="muted" style="margin:6px 0">Written to the output folder below (next to the original unless you choose another) as a hidden partial file, renamed when finished and verified.</div>
+ ${ofBox(job&&job.output?dirOf(job.output):dirOf(P.path),!!job)}
+ <label class="muted" style="display:block;margin:4px 0"><input type="checkbox" id="ovw" ${job&&job.overwrite?'checked':''}> Replace an existing file with this name (only after the new file passes the check)</label>
  <div class="grid"><div><div class="k">Projected size</div><div class="v" id="proj"></div></div><div><div class="k">Saves</div><div class="v" id="save"></div></div></div>
  <div class="ctl"><button onclick="addJob()">${editing?'Save changes':'Add to queue'}</button>${editing?'<button onclick="cancelEdit()">Cancel edit</button>':'<button onclick="clearPick()">Clear</button>'}<span id="addmsg"></span></div>`;
  lvInit();xsInit(job);if(job){applySel(job);lvSet(job.level);}else applyRec();addSnap();}
@@ -858,9 +860,9 @@ function commSync(el){/*redline-fix47*/
  P.streams.filter(s=>s.type=='subtitle'&&isComm(s)&&s.lang==a.lang).forEach(s=>{const c=document.querySelector('.strk[value="'+s.index+'"]');if(c)c.checked=on;});}
 function commLeft(){if(!P)return [];
  return P.streams.filter(s=>(s.type=='audio'||s.type=='subtitle')&&isComm(s)&&isPref(s.lang)).filter(s=>{const c=document.querySelector('.'+(s.type=='audio'?'atrk':'strk')+'[value="'+s.index+'"]');return c&&!c.checked;}).map(s=>'#'+s.index+' '+langName(s.lang)+' '+s.type+(s.title?': '+s.title:''));}
-async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
+async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;if(!ovwOk())return;
  const cl=commLeft();if(cl.length&&!confirm('This file has commentary tracks you are not keeping:\n'+cl.join('\n')+'\n\n'+(editing?'Save':'Add')+' it anyway?'))return;
- try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),outname:$('oname').value,replace:editing||''});
+ try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
@@ -1060,7 +1062,7 @@ async function openDisc(path,job){
  $('addBox').open=true;stopTrack();P=null;DQ=null;DTT=null;editing=job?job.id:null;
  $('detail').innerHTML='<span class="muted">Reading the disc '+esc(dname(path))+' ...</span>';
  let d;try{d=await api('disc?path='+encodeURIComponent(path));}catch(e){$('detail').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
- DQ=d;xsInit(job);const tl=d.kind=='bluray'?'Playlist':'Title';
+ DQ=d;SET=null;if(!job)setLoad(d.path);xsInit(job);const tl=d.kind=='bluray'?'Playlist':'Title';
  let h=`${editing?'<div class="badge warn" style="margin-bottom:8px">Editing queued job</div>':''}<div class="v">${esc(d.name)}</div><div class="muted">${esc(d.path)}</div>
  <div class="dnote"><b>Copy or re-encode straight from the disc.</b> Copy keeps the disc's video exactly as it is: quick and lossless, but large. Re-encode makes HEVC at the bitrate you pick (decoded on the CPU, encoded on the GPU), so no huge copy is made first. Audio and subtitles are always copied as they are, and DVD LPCM audio is saved as FLAC. Compare needs a finished MKV, so open the result in Add job for that.</div><div class="grid" style="margin-top:10px"><div><div class="k">Disc</div><div class="v">${discKind(d)} ${d.image?'image':'folder'}</div></div><div><div class="k">${tl}s</div><div class="v">${d.titles.length}</div></div><div><div class="k">Size</div><div class="v">${gb(d.size)}</div></div></div>`;
  if(d.scrambled){$('detail').innerHTML=h+'<p class="bad">This DVD is still encrypted (CSS), and Redline cannot decrypt it. Make a decrypted copy first, then add that copy.</p><div class="ctl"><button onclick="clearPick()">Clear</button></div>';return;}
@@ -1083,12 +1085,15 @@ async function discTitle(t,job){stopTrack();DTT=t;P=null;DVM='copy';DBR=+S.targe
  <div id="xsBox" hidden><div class="xsrow"><input type="text" id="xsQ" placeholder="Title or IMDb number" aria-label="Title or IMDb number" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsY" placeholder="Year" aria-label="Year" inputmode="numeric" maxlength="4" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsL" placeholder="en" aria-label="Languages" title="Languages, comma separated, for example en or en,fr" onkeydown="if(event.key=='Enter')xsSearch()"><button onclick="xsSearch()">Search</button></div>
  <div id="xsMsg"></div><div id="xsRes"></div><div id="xsTask" hidden></div></div>
  <h3>Output</h3><input id="oname" value="${esc(name)}" aria-label="Output file name">
- <div class="muted" style="margin:6px 0">Copies this ${DQ.kind=='bluray'?'playlist':'title'} into an MKV next to the disc, with its chapters kept.</div>
+ <div class="muted" style="margin:6px 0">Copies this ${DQ.kind=='bluray'?'playlist':'title'} into an MKV in the output folder below (next to the disc unless you choose another), with its chapters kept.</div>
+ ${ofBox(job&&job.output?dirOf(job.output):dirOf(DQ.path),!!job)}
+ <label class="muted" style="display:block;margin:4px 0"><input type="checkbox" id="ovw" ${job&&job.overwrite?'checked':''}> Replace an existing file with this name (only after the new file passes the check)</label>
+ ${editing?'':'<div id="setBox"></div>'}
  <div class="grid"><div><div class="k">Length</div><div class="v">${hms(P.duration)}</div></div><div><div class="k">Projected size</div><div class="v" id="dproj"></div></div><div><div class="k">Saves</div><div class="v" id="dsave"></div></div></div>
- <div class="ctl"><button onclick="addDisc()">${editing?'Save changes':'Add to queue'}</button>${editing?'<button onclick="cancelEdit()">Cancel edit</button>':'<button onclick="clearPick()">Clear</button>'}<span id="addmsg"></span></div>`;
+ <div class="ctl"><button id="dAddBtn" onclick="addDisc()">${editing?'Save changes':'Add to queue'}</button>${editing?'<button onclick="cancelEdit()">Cancel edit</button>':'<button onclick="clearPick()">Clear</button>'}<span id="addmsg"></span></div>`;
  if(job&&job.disc&&job.disc.title==t){DVM=job.mode=='encode'?'encode':'copy';DBR=job.bitrate||DBR;DTOUCH=true;document.querySelectorAll('.datrk').forEach(x=>x.checked=job.audio.includes(+x.value));document.querySelectorAll('.dstrk').forEach(x=>x.checked=job.subs.includes(+x.value));
   Object.entries(job.titles||{}).forEach(([i,v])=>{const e=document.querySelector('.dtitle[data-i="'+i+'"]');if(e)e.value=v;});}
- dvidDraw();box.onchange=dcalc;dcalc();dRates(t);dprevLoad();XT=null;XRES=[];XCUE={};xsStopA();xsList();/*redline-fix17*/lvInit();if(job&&job.disc&&job.disc.title==t&&job.level)lvSet(job.level);dcalc();/*redline-fix20*/}
+ dvidDraw();box.onchange=dcalc;dcalc();dRates(t);dprevLoad();setDraw();XT=null;XRES=[];XCUE={};xsStopA();xsList();/*redline-fix17*/lvInit();if(job&&job.disc&&job.disc.title==t&&job.level)lvSet(job.level);dcalc();/*redline-fix20*/}
 let DPRQ=0;
 let DVM='copy',DBR=8,DTOUCH=false;/*redline-fix7*/
 function dvidDraw(){const b=$('dvid');if(!b||!P)return;const v=P.streams.find(s=>s.type=='video');
@@ -1133,8 +1138,8 @@ async function dsubPrev(i){const b=$('dsubv');if(!b||!DQ||!P)return;b.innerHTML=
   b.innerHTML='<div class="dsubs">'+r.samples.map(s=>'<figure><img alt="Subtitle text" src="'+s.img+'"><figcaption>Track '+i+' at '+clock(s.t)+'</figcaption></figure>').join('')+'</div>';}
  catch(e){if(DTT===t)b.innerHTML='<span class="warn">'+esc(e.message)+'</span>';}}
 function discTitles(){const o={},on=new Set([...ids('datrk'),...ids('dstrk')]);document.querySelectorAll('.dtitle').forEach(e=>{const v=e.value.trim();if(on.has(+e.dataset.i)&&v!==e.dataset.orig)o[e.dataset.i]=v;});return o;}/*redline-fix5*/
-async function addDisc(){if(!DQ||!P)return;if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
- try{await api('add_disc',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),ext_subs:xsJob(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),outname:$('oname').value,replace:editing||''});
+async function addDisc(){if(!DQ||!P)return;if(SET&&SET.on&&!editing)return addSet();if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;if(!ovwOk())return;
+ try{await api('add_disc',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),ext_subs:xsJob(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+DQ.name+(DQ.kind=='bluray'?', playlist ':', title ')+DTT;const wasEdit=editing;editing=null;P=null;DQ=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
@@ -1272,18 +1277,212 @@ async function discShow(){
  if(DISCS==null){
   if(DISCBUSY)return;DISCBUSY=true;$('libtable').className='muted';$('libtable').innerHTML='Looking for discs ...';$('libsum').textContent='';
   try{DISCS=await api('disc_list');}catch(e){DISCBUSY=false;$('libtable').innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
-  DISCBUSY=false;if($('lf').value!='discs')return;}
+  DISCBUSY=false;discPollStart();if($('lf').value!='discs')return;}
  const q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean),queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
  let rows=DISCS.discs.filter(d=>q.every(w=>d.path.toLowerCase().includes(w)));
- rows.sort((a,b)=>(a.video.length?1:0)-(b.video.length?1:0)||a.name.localeCompare(b.name));
+ rows.sort((a,b)=>{const t=x=>{const pt=x.name.split('/');return (x.kind!='iso'&&pt.length>1?pt[pt.length-2]:pt[pt.length-1]).toLowerCase();};const g=x=>DSORT.k=='disc'?t(x):DSORT.k=='type'?x.label:DSORT.k=='size'?x.size:(x.matches&&x.matches.length?x.matches[0].score:-1);const p=g(a),q=g(b);return (p<q?-1:p>q?1:0)*DSORT.d||t(a).localeCompare(t(b));});
  const none=DISCS.discs.filter(d=>!d.video.length).length;
- $('libsum').textContent=DISCS.discs.length+' discs in '+DISCS.root+'. '+none+' have no video file next to them.'+(DISCS.truncated?' Showing the first 500 only.':'');
+ $('libsum').textContent=DISCS.discs.length+' discs in '+DISCS.root+'. '+none+' have no matching video file.'+(DISCS.truncated?' Showing the first 500 only.':'')+(DISCS.pending?' Reading the discs to finish the scores ('+(DISCS.discs.filter(d=>d.matches&&d.matches.length).length-DISCS.pending)+' of '+DISCS.discs.filter(d=>d.matches&&d.matches.length).length+').':'');DSTALE=false;discPollStart();
  if(!rows.length){$('libtable').className='muted';$('libtable').innerHTML=DISCS.discs.length?'No discs match':'No discs found (.iso files, VIDEO_TS and BDMV folders).';return;}
  $('libtable').className='';
- $('libtable').innerHTML='<table><tr><th>Disc</th><th>Type</th><th>Size</th><th>Video file next to it</th><th></th></tr>'+rows.map((d,i)=>{
+ $('libtable').innerHTML='<table><tr><th style="cursor:pointer" data-k="disc" onclick="discSort(this.dataset.k)">Disc'+dsa('disc')+'</th><th style="cursor:pointer" data-k="type" onclick="discSort(this.dataset.k)">Type'+dsa('type')+'</th><th style="cursor:pointer" data-k="size" onclick="discSort(this.dataset.k)">Size'+dsa('size')+'</th><th style="cursor:pointer" data-k="score" onclick="discSort(this.dataset.k)">Matching video'+dsa('score')+'</th><th></th></tr>'+rows.map((d,i)=>{
   const pt=d.name.split('/'),isf=d.kind!='iso'&&pt.length>1,ti=isf?pt[pt.length-2]:pt[pt.length-1],fl=pt.slice(0,pt.length-(isf?2:1)).join('/');
-  return `<tr><td>${esc(ti)}<div class="muted">${esc(fl?fl+'/':'')}${isf?esc(pt[pt.length-1]):''}</div></td><td>${esc(d.label)}</td><td>${gb(d.size)}</td><td>${d.video.length?'<span class="badge ok">'+esc(d.video.join(', '))+'</span>':'<span class="muted">None</span>'}</td><td>${queued.has(d.path)?'<span class="badge info">Queued</span>':`<button onclick="discOpen(${DISCS.discs.indexOf(d)})">Open</button>`}</td></tr>`;}).join('')+'</table>';}
+  return `<tr data-di="${DISCS.discs.indexOf(d)}"><td>${esc(ti)}<div class="muted">${esc(fl?fl+'/':'')}${isf?esc(pt[pt.length-1]):''}</div></td><td>${esc(d.label)}</td><td>${gb(d.size)}</td><td>${discCell(d,DISCS.discs.indexOf(d),false)}</td><td>${queued.has(d.path)?'<span class="badge info">Queued</span>':`<button onclick="discOpen(${DISCS.discs.indexOf(d)})">Open</button>`}</td></tr>`;}).join('')+'</table>';}
 function discOpen(i){LIBBACK=true;openDisc(DISCS.discs[i].path);}
+/*redline-fix55*/
+/*redline-fix56*/
+var DSORT={k:'score',d:-1};
+/*redline-fix59*/
+var SET=null,SETALL=null;
+const SETW=['cd','disc','disk','dvd','part','pt'];
+async function setLoad(path){const my=DQ;let r=null;try{r=await api('disc_set?path='+encodeURIComponent(path));}catch(e){}
+ if(DQ!==my||editing)return;
+ const parts=r?r.discs.map(x=>({path:x.path,name:x.name,num:x.num,on:!!r.auto||x.path==path})):[{path:path,name:dname(path),num:1,on:true}];
+ SET={on:!!(r&&r.auto),auto:!!(r&&r.auto),name:r?r.movie:dname(path),word:'disk',dir:r?r.dir:'',dirBase:r?r.dirbase:null,dirAuto:true,parts:parts,open:false,oname0:''};
+ setDraw();}
+function setTog(v){SET.on=v;if(v&&!SET.oname0&&$('oname'))SET.oname0=$('oname').value;setDraw();}
+function setEdit(k,v){SET[k]=v;if(k=='dir')SET.dirAuto=false;
+ if(k=='name'&&SET.dirBase&&SET.dirAuto){SET.dir=SET.dirBase+'/'+v;const e=$('setDr');if(e)e.value=SET.dir;}
+ setName();}
+function setName(){if(!SET)return;const o=$('oname'),btn=$('dAddBtn');
+ if(o){if(SET.on){const me=SET.parts.find(x=>DQ&&x.path==DQ.path);o.value=SET.name+' - '+SET.word+(me?me.num:1)+'.mkv';o.disabled=true;}else if(o.disabled){o.disabled=false;if(SET.oname0)o.value=SET.oname0;}}
+ if(btn&&!editing)btn.textContent=SET.on?'Add all '+SET.parts.filter(x=>x.on).length+' discs':'Add to queue';}
+function setDraw(){const b=$('setBox'),ob=$('ofbox');if(ob)ob.style.display=(SET&&SET.on&&!editing)?'none':'';/*redline-fix63*/if(!b||!SET)return;
+ const me=SET.parts.find(x=>DQ&&x.path==DQ.path),n=SET.parts.filter(x=>x.on).length;
+ let h=`<div style="border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px 10px;margin:8px 0"><label style="display:block"><input type="checkbox" id="setOn" ${SET.on?'checked':''} onchange="setTog(this.checked)"> This disc is one part of a set (several discs, one film)</label>`;
+ if(SET.auto&&me)h+=`<div class="muted" style="margin-top:4px">Set found: this is part ${me.num} of ${SET.parts.length}.</div>`;
+ if(SET.on){
+  h+=`<div class="muted" style="margin:6px 0">Plex joins the parts when they sit in one folder named like the movie and each file ends with a word and a number, for example <b>Movie (2001) - disk1.mkv</b>. Every disc gets the same video setting and the same audio and subtitle choices (tracks are matched by language, format and channels). Subtitle files you add from the online search only go into this disc.</div>
+  <div class="grid"><div><div class="k">Movie name</div><input type="text" id="setNm" value="${esc(SET.name)}" oninput="setEdit('name',this.value)" aria-label="Movie name" style="width:100%"></div>
+  <div><div class="k">Word</div><select id="setWd" onchange="setEdit('word',this.value)" aria-label="Word before the part number">${SETW.map(w=>`<option value="${w}" ${w==SET.word?'selected':''}>${w}</option>`).join('')}</select></div></div>
+  <div class="k" style="margin-top:6px">Folder for all the parts (made if it does not exist)</div><input type="text" id="setDr" value="${esc(SET.dir)}" oninput="setEdit('dir',this.value)" aria-label="Folder for the set" style="width:100%">
+  <table style="margin-top:8px"><tr><th></th><th>Part</th><th>Disc</th></tr>${SET.parts.map((x,i)=>`<tr><td><input type="checkbox" ${x.on?'checked':''} ${DQ&&x.path==DQ.path?'disabled':''} onchange="SET.parts[${i}].on=this.checked;setDraw()" aria-label="Include ${esc(x.name)}"></td><td><input type="number" min="1" max="99" value="${x.num}" style="width:4.5em" oninput="SET.parts[${i}].num=+this.value||0;setName()" aria-label="Part number"></td><td>${esc(x.name)}${DQ&&x.path==DQ.path?' <span class="muted">(this disc)</span>':''}</td></tr>`).join('')}</table>
+  <div class="ctl" style="margin-top:6px"><button onclick="setMore()">${SET.open?'Hide the disc list':'Add other discs ...'}</button><span class="muted">${n} of ${SET.parts.length} ticked. Plex stacks up to 8 parts.</span></div>${SET.open?'<div id="setList"></div>':''}`;}
+ b.innerHTML=h+'</div>';
+ if(SET.on&&SET.open)setList();
+ setName();}
+async function setMore(){SET.open=!SET.open;if(SET.open&&!SETALL){try{SETALL=(await api('disc_list?plain=1')).discs;}catch(e){SETALL=[];}}setDraw();}
+function setList(){const b=$('setList');if(!b)return;
+ b.innerHTML='<input type="text" id="setQ" placeholder="Filter the discs by name" oninput="setRows()" aria-label="Filter discs" style="width:100%;margin:6px 0"><div id="setRows" style="max-height:200px;overflow:auto"></div>';setRows();}
+function setRows(){const b=$('setRows');if(!b)return;if(!SETALL){b.innerHTML='<span class="muted">Looking for discs ...</span>';return;}
+ const q=($('setQ')?$('setQ').value:'').toLowerCase().split(/\s+/).filter(Boolean),have=new Set(SET.parts.map(x=>x.path));
+ const L=SETALL.filter(d=>!have.has(d.path)&&q.every(w=>d.name.toLowerCase().includes(w))).slice(0,100);
+ b.innerHTML=L.length?'<table>'+L.map(d=>`<tr><td>${esc(d.name)}</td><td><button data-p="${esc(d.path)}" data-n="${esc(d.name)}" onclick="setPlus(this)">Add</button></td></tr>`).join('')+'</table>':'<span class="muted">No other discs match</span>';}
+function setPlus(el){const nums=SET.parts.map(x=>x.num);SET.parts.push({path:el.dataset.p,name:el.dataset.n,num:Math.max(0,...nums)+1,on:true});setDraw();}
+async function addSet(){const ps=SET.parts.filter(x=>x.on);
+ if(ps.length<2){$('addmsg').innerHTML='<span class="bad">Tick at least two discs for the set</span>';return;}
+ if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
+ if(xsJob().length&&!confirm('The subtitle files you added from the online search only go into this disc, not the others. Continue?'))return;
+ if(!ovwOk())return;
+ try{const r=await api('add_disc_set',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),overwrite:$('ovw').checked,set:{name:SET.name.trim(),word:SET.word,dir:SET.dir.trim(),parts:ps.map(x=>({path:x.path,num:x.num}))}});
+  const msg='Added to queue: '+r.jobs.length+' discs of '+SET.name.trim();P=null;DQ=null;SET=null;lastQueue='';if(LIBBACK||!$('stayOpen').checked)ovClose();
+  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
+  clearTimeout(sT);sSeq++;browse(curPath);tick();}catch(e){$('addmsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
+/*redline-fix60*/
+function discRow(d){const i=DISCS.discs.indexOf(d),tr=document.querySelector('#libtable tr[data-di="'+i+'"]');if(!tr||!tr.children[3])return;const nx=tr.nextElementSibling,open=!!(nx&&nx.classList.contains('lx'));
+ tr.children[3].innerHTML=discCell(d,i,open);if(open)nx.outerHTML=discDetail(d,true);}
+function discMerge(r){if(!DISCS)return;for(const d of DISCS.discs){const x=r.discs[d.path];if(x){d.matches=x.matches;d.main_len=x.main_len;d.checked=true;d.video=x.matches.map(m=>m.file);DSTALE=true;discRow(d);}}}
+/*redline-fix58*/
+var DPT=null,DSTALE=false;
+function discPollStart(){if(DPT||!DISCS||(!DISCS.pending&&!DSTALE))return;DPT=setTimeout(discPoll,2500);}
+async function discPoll(){DPT=null;if(!DISCS)return;
+ if(DISCS.pending){try{const r=await api('disc_scores?since='+(DISCS.seq||0));if(!DISCS)return;
+  discMerge(r);
+  DISCS.seq=r.seq;if(!r.pending){DSTALE=true;discMerge(await api('disc_scores?since=0'));}if(DISCS)DISCS.pending=r.pending;}catch(e){}}
+ if($('lf').value!='discs'||OV!='lib')return;
+ if(DSTALE&&!document.querySelector('#libtable .lx'))discShow();
+ discPollStart();}
+/*redline-fix57*/
+function ovwOk(){const b=$('ovw');if(!b||!b.checked)return true;let n=$('oname').value.trim();if(!/\.mkv$/i.test(n))n+='.mkv';return confirm('This will permanently replace "'+n+'" in the output folder once the new file passes the check. The old file cannot be recovered.\n\nContinue?');}
+function discSort(k){DSORT=DSORT.k==k?{k:k,d:-DSORT.d}:{k:k,d:1};discShow();}
+function dsa(k){return DSORT.k==k?(DSORT.d>0?' &#9650;':' &#9660;'):'';}
+/*redline-fix54*/
+function certCol(s){const t=Math.max(0,Math.min(1,(s-20)/70));return `hsl(135,${Math.round(5+80*t)}%,${Math.round(52+10*t)}%)`;}
+function certBadge(m){const c=certCol(m.score);return `<span class="badge" style="color:${c};border:1px solid ${c};background:transparent;font-weight:${m.score>=75?700:500}" title="${esc((m.why||[]).map(w=>w[0]+' '+(w[1]>0?'+':'')+w[1]+'%').join('. '))}">${m.score}%</span>`;}
+/*redline-fix61*/
+function discCell(d,i,open){const M=d.matches||[];if(!M.length)return (open?'<button class="icon exp" title="Hide details" onclick="discExp(this,'+i+')">&#9652;</button> ':'')+'<span class="muted">None</span>';const t=M[0];
+ return `<button class="icon exp" title="${open?'Hide':'Show'} details" onclick="discExp(this,${i})">${open?'&#9652;':'&#9662;'}</button>${certBadge(t)} <span style="color:${certCol(t.score)}">${esc(t.file)}</span>${M.length>1?' <span class="muted">+'+(M.length-1)+' more</span>':''}`;}
+function discDetail(d,done){
+ if(!done)return '<tr class="lx"><td colspan="5"><span class="muted">Reading the disc and the matching videos ...</span></td></tr>';
+ const M=d.matches||[],mine=s=>[langName(s.lang),audLabel(s),s.title].filter(Boolean).join(' · ');
+ if(M.length)dcmpLoad(d);
+ let h='<tr class="lx"><td colspan="5">';
+ if(d.cerr)h+='<div class="bad">'+esc(d.cerr)+'</div>';
+ if(d.main_len)h+='<div class="muted">Longest title on the disc: '+hms(d.main_len)+'. A higher certainty score means the video is more likely a rip of this disc. Open the disc if you want a fresh rip.</div>';
+ if(!M.length&&!d.cerr)h+='<div class="muted" style="margin-top:6px">No video file matches this disc.</div>';
+ h+=M.map((m,mi)=>{const v=(m.streams||[]).find(s=>s.type=='video'),A=(m.streams||[]).filter(s=>s.type=='audio');
+  return `<div style="margin:8px 0 12px"><div>${certBadge(m)} <b>${esc(m.file)}</b>${ST&&ST.delete_enabled?` <button class="danger" onclick="discDel(${DISCS.discs.indexOf(d)},${mi})">Delete this video</button>`:''}</div><div class="muted">${esc(m.dir?m.dir+'/':'')}</div>
+  <div class="grid"><div><div class="k">Certainty</div><div class="v" style="color:${certCol(m.score)}">${m.score}%</div></div>
+  <div><div class="k">Size</div><div class="v">${gb(m.size)}</div></div>
+  <div><div class="k">Length</div><div class="v">${m.duration?hms(m.duration):'?'}</div></div>
+  <div><div class="k">Video</div><div class="v">${v?esc(codecLabel(v.codec)+(v.profile?' '+v.profile:'')):'?'}</div></div>
+  <div><div class="k">Resolution</div><div class="v">${v?v.width+'x'+v.height:'?'}</div></div></div>
+  <div class="k">Audio</div>${A.length?'<ul>'+A.map(s=>'<li>'+esc(mine(s))+'</li>').join('')+'</ul>':'<div class="muted">'+esc(m.error||'Not read yet')+'</div>'}
+  ${dcmpHTML(d,m)}
+  <div class="k">Why it matches</div><ul>${(()=>{const W=m.why||[],sum=W.reduce((a,w)=>a+w[1],0);return W.map(w=>'<li>'+esc(w[0])+' <b>'+(w[1]>0?'+':'')+w[1]+'%</b></li>').join('')+'<li><b>Total '+m.score+'%</b>'+(sum>100?' (capped at 100%)':'')+'</li>';})()}</ul></div>`;}).join('');
+ return h+'</td></tr>';}
+/*redline-fix62*/
+var DCMP={},DCMPL={};
+function dcmpLoad(d){if(DCMPL[d.path])return;DCMPL[d.path]=1;
+ (async()=>{try{const q=encodeURIComponent(d.path),dd=await api('disc?path='+q);
+  if(dd.scrambled){DCMP[d.path]={err:'this DVD is still encrypted'};}
+  else{const t=dd.main,P0=await api('disc_title?path='+q+'&title='+t);P0.size=(dd.titles.find(x=>x.title==t)||{}).size||0;fillSizes(P0);let ms=false;
+   try{const r=await api('disc_rates?path='+q+'&title='+t+'&d='+(P0.duration||''));
+    P0.streams.forEach(s=>{const z=r.rates[s.index];if(z!=null){s.bitrate=Math.round(z*8);s.size=Math.round(z*P0.duration);}});
+    const v=P0.streams.find(s=>s.type=='video');
+    if(v){if(P0.size){const others=P0.streams.filter(s=>s!==v).reduce((a,s)=>a+(s.size||0),0);v.size=Math.max(0,P0.size-others);v.bitrate=P0.duration?v.size*8/P0.duration:v.bitrate;}v.est=true;}
+    ms=true;}catch(e){}
+   DCMP[d.path]={P:P0,R:recommend(P0),measured:ms};}}
+  catch(e){DCMP[d.path]={err:e.message};}
+  discRow(d);})();}
+function dcmpOut(C){const P=C.P,R=C.R,v=P.streams.find(s=>s.type=='video'),A=P.streams.filter(s=>s.type=='audio'),T=P.streams.filter(s=>s.type=='subtitle');
+ const enc=R.video=='encode',br=enc?Math.min(R.bitrate,v?dcap(v):R.bitrate):0;
+ const ai=A.map(s=>s.index),si=T.map(s=>s.index),size=estimate(P,R.video,br||R.bitrate,ai,si);/*redline-fix63*/
+ const h=v?(v.height||0):0,w=v?(v.width||0):0,sd=!(h>=650||w>=1200);let alt=null;
+ if(v){if(enc)alt={enc:false,size:estimate(P,'copy',0,ai,si)};
+  else{const ab=Math.min(sd?(+S.target_480>0?+S.target_480:2):(R.bitrate||0),dcap(v));
+   if(ab>0&&ab<(v.bitrate||1e12)/1e6)alt={enc:true,br:ab,size:estimate(P,'encode',ab,ai,si),example:sd&&!(+S.target_480>0)};}}
+ return {enc,br,v,A,T,size,alt};}
+function dcmpHTML(d,m){const C=DCMP[d.path];
+ if(!C)return '<div class="muted">Reading the disc to compare it with this video ...</div>';
+ if(C.err)return '<div class="muted">Could not compare with the disc: '+esc(C.err)+'</div>';
+ const S_=m.streams||[];if(!S_.length)return '';
+ const O=dcmpOut(C),v=S_.find(s=>s.type=='video'),A=S_.filter(s=>s.type=='audio'),T=S_.filter(s=>s.type=='subtitle');
+ const mb=x=>x?(x/1e6).toFixed(1)+' Mb/s':'?',pcm=s=>(s.codec||'').startsWith('pcm_');
+ const aud=s=>[langName(s.lang),audLabel(s)].filter(Boolean).join(' ')+(pcm(s)?' (saved as FLAC)':'');
+ const lst=(L,f)=>L.length?'<ul style="margin:0;padding-left:16px">'+L.map(s=>'<li>'+esc(f(s))+'</li>').join('')+'</ul>':'<span class="muted">none</span>';
+ const sl=L=>L.length?L.length+' ('+[...new Set(L.map(s=>langName(s.lang)))].join(', ')+')':'none';
+ const vb=v?(v.bitrate||((m.size&&m.duration)?Math.max(0,m.size*8/m.duration-A.reduce((a,s)=>a+(s.bitrate||0),0)):0)):0;
+ const ob=O.enc?O.br*1e6:(O.v&&O.v.bitrate)||0;
+ const N=[],dh=O.v?O.v.height||0:0,vh=v?v.height||0:0;
+ if(vh&&dh&&vh<dh*0.9)N.push(['warn','Lower resolution than the disc ('+v.width+'x'+vh+' against '+O.v.width+'x'+dh+')']);
+ if(A.length<O.A.length)N.push(['warn','Fewer audio tracks than the disc ('+A.length+' against '+O.A.length+')']);
+ const have=new Set(A.map(s=>s.lang)),miss=[...new Set(O.A.map(s=>s.lang))].filter(l=>!have.has(l));
+ if(A.length&&miss.length&&!['und','',undefined,null].some(l=>have.has(l)))N.push(['warn','No audio in '+miss.map(langName).join(', ')+', which the disc has']);
+ const mc=Math.max(0,...A.map(s=>s.channels||0)),dc=Math.max(0,...O.A.map(s=>s.channels||0));
+ if(mc&&dc&&mc<dc)N.push(['warn','The best sound has fewer channels than the disc ('+mc+' against '+dc+')']);
+ if(!A.length)N.push(['warn','No audio found in this video']);
+ if(T.length<O.T.length)N.push(['warn','Fewer subtitle tracks than the disc ('+T.length+' against '+O.T.length+')']);
+ if(vb&&ob&&vb<ob*0.7)N.push(['info','Video bitrate is lower than what Redline would make ('+mb(vb)+' against '+mb(ob)+')']);
+ else if(vb&&ob&&vb>ob*1.3)N.push(['info','Video bitrate is higher than what Redline would make ('+mb(vb)+' against '+mb(ob)+')']);
+ if(v&&O.v&&!O.enc&&['mpeg4','msmpeg4v3','xvid'].includes(v.codec))N.push(['warn','Older video format than the disc ('+codecLabel(v.codec)+')']);
+ const dl=C.P.duration;if(m.duration&&dl&&Math.abs(m.duration-dl)/dl>0.05)N.push(['info','Length differs from the disc by '+hms(Math.abs(m.duration-dl))+' ('+hms(m.duration)+' against '+hms(dl)+')']);
+ if(!N.length)N.push(['ok','Nothing found that is behind what Redline would make']);
+ const nc={ok:'good',warn:'warn',info:'muted'};
+ const row=(k,a,b)=>'<tr><td class="muted">'+k+'</td><td>'+a+'</td><td>'+b+'</td></tr>';
+ return '<div class="k">Compared with what Redline would make</div><table style="margin:4px 0"><tr><th></th><th>This video</th><th>Redline from the disc</th></tr>'
+  +row('Video',v?esc(codecLabel(v.codec)+(v.profile?' '+v.profile:'')):'?',O.enc?'HEVC (re-encoded)':(O.v?esc(codecLabel(O.v.codec))+' (copied as it is)':'?'))
+  +row('Resolution',v?v.width+'x'+v.height:'?',O.v?O.v.width+'x'+O.v.height:'?')
+  +row('Video bitrate',vb?'about '+mb(vb):'?',O.enc?mb(O.br*1e6):(ob?'about '+mb(ob):'?'))
+  +row('Audio',lst(A,aud),lst(O.A,aud))
+  +row('Subtitles',esc(sl(T)),esc(sl(O.T)))
+  +row('Size',gb(m.size),gb(O.size)+' projected')
+  +row('Length',m.duration?hms(m.duration):'?',hms(dl))+'</table>'
+  +(()=>{const a=O.alt;if(!a)return '';const hv='HEVC at '+(O.enc?O.br:a.br)+' Mb/s';
+   return '<div class="muted" style="margin:4px 0">'+(O.enc?'<b>Default: re-encode to '+hv+', about '+gb(O.size)+'.</b> Copy as it is instead: about '+gb(a.size)+'.'
+    :'<b>Default: copy as it is, about '+gb(O.size)+'.</b> Re-encode to '+hv+(a.example?' (an example, set the SD target in Settings to change it)':'')+' instead: about '+gb(a.size)+(O.size>a.size?', saving '+gb(O.size-a.size):'')+'. A re-encode is lossy, so check one result before using it on more discs.')+'</div>';})()
+  +'<ul>'+N.map(n=>'<li class="'+nc[n[0]]+'">'+esc(n[1])+'</li>').join('')+'</ul>'
+  +'<div class="muted">The right column is the disc\'s longest title with your Settings defaults ('+(O.enc?'HEVC at '+O.br+' Mb/s':'video copied as it is')+', all audio and subtitle tracks kept)'+(C.measured?'':'. Bitrates could not be measured, so sizes are rough')+'.</div>';}
+async function discDel(di,mi){const d=DISCS.discs[di],m=d&&(d.matches||[])[mi];if(!m)return;
+ if(!confirm('Delete this video?\n\n'+m.file+'\n'+gb(m.size)+'\n'+m.path+'\n\nIt is removed from the disk and cannot be undone.'))return;
+ try{const r=await api('disc_video_delete',{path:d.path,video:m.path});d.matches=r.matches;d.video=r.matches.map(x=>x.file);DSTALE=true;discRow(d);discPollStart();}catch(e){alert(e.message);}}
+/*redline-fix63*/
+var OFD='',OFL=[],OFP=null,OFC='';
+const dirOf=p=>(p||'').replace(/\/[^\/]*$/,'')||'/';
+function ofBox(def,ed){OFD=def;let last='';try{last=localStorage.getItem('rl_lastdir')||'';}catch(e){}
+ return `<div id="ofbox" style="margin:8px 0"><div class="k">Output folder</div><div style="display:flex;gap:6px;align-items:center"><input type="text" id="ofdir" oninput="ofPrev()" value="${esc(def)}" aria-label="Output folder" style="flex:1"><button type="button" onclick="ofPick($('ofdir').value)">Choose ...</button>${last&&last!=def?`<button type="button" data-d="${esc(last)}" title="${esc(last)}" onclick="$('ofdir').value=this.dataset.d">Use last folder</button>`:''}</div>
+ ${ed?'':`<label class="muted" style="display:block;margin:4px 0"><input type="checkbox" id="ofnew" onchange="$('ofnewn').disabled=!this.checked;ofPrev()"> Put the file in a new folder named like the movie <input type="text" id="ofnewn" oninput="ofPrev()" placeholder="same as the file name" style="width:100%;max-width:560px" aria-label="New folder name" disabled></label>`}<div id="ofprev" class="muted" style="margin:2px 0 6px"></div><div id="ofpick"></div></div>`;}
+async function ofPick(p){const b=$('ofpick');if(!b)return;
+ try{const d=await api('browse?path='+encodeURIComponent(p||''));OFL=d.dirs;OFP=d.parent;OFC=d.path;
+  b.innerHTML='<div style="border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px;margin:6px 0"><div class="muted">'+esc(d.path)+'</div><div style="max-height:200px;overflow:auto">'+(d.parent?'<div class="ent" onclick="ofPick(OFP)">&#8617; ..</div>':'')+d.dirs.map((x,i)=>'<div class="ent" onclick="ofPick(OFL['+i+'])">&#128193; '+esc(fname(x))+'</div>').join('')+(d.dirs.length?'':'<div class="muted">No folders here</div>')+'</div><div class="ctl"><button type="button" onclick="$(\'ofdir\').value=OFC;$(\'ofpick\').innerHTML=\'\'">Use this folder</button><button type="button" onclick="$(\'ofpick\').innerHTML=\'\'">Cancel</button></div></div>';}
+ catch(e){b.innerHTML='<div class="bad">'+esc(e.message)+'</div>';}}
+/*redline-fix64*/
+/*redline-fix65*/
+function ofSug(t){/*redline-fix66*/let s=(t||'').replace(/\{[^}]*\}/g,' ').trim().replace(/\.mkv$/i,'').replace(/(?<=[A-Za-z])[._](?=[A-Za-z])/g,' ').replace(/\s+/g,' ').trim();
+ const all=[...s.matchAll(/\b((?:19|20)\d\d)\b/g)];if(!all.length)return s;
+ const m=all[all.length-1],y=m[1];let r=(s.slice(0,m.index)+' '+s.slice(m.index+4)).replace(/\(\s*\)|\[\s*\]|\{\s*\}/g,' ')
+  .replace(/\s*[-–]\s*(?:[-–]\s*)+/g,' - ').replace(/\s+/g,' ').replace(/^[\s\-–]+|[\s\-–]+$/g,'').trim();
+ return r?r+' ('+y+')':s;}
+function ofTok(t){return (String(t||'').toLowerCase().replace(/\b(?:19|20)\d\d\b/g,' ').match(/[a-z0-9]+/g)||[]);}
+function ofLike(a,b){const A=ofTok(a),B=new Set(ofTok(b));return A.length>0&&A.filter(x=>B.has(x)).length>=A.length*0.6;}
+function ofBase(){const cur=($('ofdir').value.trim()||OFD).replace(/\/+$/,''),n=$('ofnew'),up=dirOf(cur),root=String((S&&S.media_root)||'').replace(/\/+$/,'');
+ if(n&&n.checked&&cur==String(OFD).replace(/\/+$/,'')&&ofLike(cur.split('/').pop(),$('oname').value)&&up.length>root.length&&up.startsWith(root))return up;
+ return cur;}
+function ofPrev(){const e=$('ofprev'),on=$('oname'),nn=$('ofnewn'),n=$('ofnew');if(!e||!on)return;
+ const base=on.value.trim().replace(/\.mkv$/i,''),sug=ofSug(base);if(nn)nn.placeholder=sug?'Suggested: '+sug:'same as the file name';
+ if(!n||!n.checked){e.textContent='';return;}
+ const dir=ofBase(),f=nn.value.trim()||sug;
+ e.textContent='Will be saved as: '+dir+'/'+f+'/'+base+'.mkv';}
+setInterval(ofPrev,600);
+function ofGet(){const o={outdir:$('ofdir')?$('ofdir').value.trim():''};const n=$('ofnew');
+ if(n&&n.checked){o.newfolder=($('ofnewn').value.trim()||ofSug($('oname').value));o.outdir=ofBase();}
+ try{if(o.outdir&&o.outdir!=OFD)localStorage.setItem('rl_lastdir',o.outdir);}catch(e){}
+ return o;}
+async function discExp(b,i){const d=DISCS.discs[i],tr=b.closest('tr'),nx=tr.nextElementSibling;
+ if(nx&&nx.classList.contains('lx')){nx.remove();b.innerHTML='&#9662;';b.title='Show details';return;}
+ tr.insertAdjacentHTML('afterend',discDetail(d,!!d.checked));b.innerHTML='&#9652;';b.title='Hide details';if(d.checked)tr.children[3].innerHTML=discCell(d,i,true);
+ if(!d.checked){try{const r=await api('disc_match?path='+encodeURIComponent(d.path));d.matches=r.matches;d.main_len=r.main_len;}catch(e){d.cerr=e.message;}d.checked=true;
+  const cur=tr.nextElementSibling;if(cur&&cur.classList.contains('lx')){cur.outerHTML=discDetail(d,true);tr.children[3].innerHTML=discCell(d,i,true);}}}
 var LIBBACK=false;function openLib(i){LIBBACK=true;openFile(LSHOWN[i].f.path);}/*redline-fix21*/
 function scanUI(sc){if(!sc)return;
  $('scanBtn').textContent=sc.running?'Stop scan':'Scan library';
@@ -1308,6 +1507,7 @@ const FIELDS=[
  ['target_2160','number','Target bitrate 4K (Mb/s)',''],
  ['target_1080','number','Target bitrate 1080p (Mb/s)',''],
  ['target_720','number','Target bitrate 720p (Mb/s)',''],
+ ['target_480','number','Target bitrate SD (Mb/s)','0 keeps DVD and other SD video as it is. Set a number, for example 2, and SD sources whose bitrate is well above it are re-encoded to HEVC by default. Re-encoding is lossy, so try one disc first.'],/*redline-fix63*/
  ['remux_factor','number','Remux threshold','Video above target x this is treated as a remux and re-encoded.'],
  ['old_codec_factor','number','Old codec threshold','H.264, VC-1 or MPEG-2 above target x this is re-encoded to HEVC.'],
  ['min_savings_gb','number','Minimum savings for remux only (GB)','Below this the verdict is Leave it.'],
@@ -1366,7 +1566,7 @@ const FIELDS=[
 ];
 const SECS=[
  ['fin','Folders, Library and Finished Tasks',true,['media_root','library_dir','library_exclude','dup_runtime_secs','delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],/*redline-fix46*/
- ['encode','Encoding',true,['vaapi_device','target_2160','target_1080','target_720','remux_factor','old_codec_factor','min_savings_gb']],
+ ['encode','Encoding',true,['vaapi_device','target_2160','target_1080','target_720','target_480','remux_factor','old_codec_factor','min_savings_gb']],
  ['queue','Queue and drives',true,['quiet_enabled','quiet_start','quiet_end','stall_seconds','drive_timeout','drive_retry']],
  ['tracks','Tracks',true,['languages','audio_names']],
  ['gear','My TV and amp',true,['play_dv','play_ac3','play_eac3','play_truehd','play_atmos','play_dts','play_dtshd','play_dtshd_hr','play_dtsx']],

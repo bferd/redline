@@ -353,7 +353,7 @@ def job_summary(jid):
         return None
     return {'id': jid, 'in': j['input'], 'out': j['output'], 'mode': j.get('mode'), 'bitrate': j.get('bitrate'),
             'projected': j.get('projected'), 'src_size': j.get('src_size'), 'level': (j.get('level') or {}).get('title'),
-            'xsubs': [x.get('title') or x.get('lang_name') for x in j.get('ext_subs') or []], 'disc': j.get('disc')}
+            'xsubs': [x.get('title') or x.get('lang_name') for x in j.get('ext_subs') or []], 'disc': j.get('disc'), 'overwrite': bool(j.get('overwrite'))}  # redline-fix56
 
 def status():
     s = load_settings()
@@ -569,6 +569,29 @@ def probe_safe(path):
     s = load_settings()
     return probe(safe(path, s))
 
+def out_folder(r, s, default_dir):  # redline-fix63: the folder a job writes to: the one chosen on the page, plus an optional new folder inside it
+    odir = default_dir
+    if r.get('outdir'):
+        odir = safe(str(r['outdir']), s)
+    nf = str(r.get('newfolder') or '').strip()
+    if nf:
+        if '/' in nf or nf.startswith('.') or len(nf) > 200 or any(ord(c) < 32 for c in nf):
+            raise ValueError('bad new folder name')
+        odir = safe(os.path.join(odir, nf), s)
+    if os.path.exists(odir) and not os.path.isdir(odir):
+        raise ValueError('that output folder name is already a file')
+    return odir
+
+def make_outdir(odir):  # redline-fix63: make the output folder with the permissions of the folder around it
+    if os.path.isdir(odir):
+        return
+    try:
+        os.makedirs(odir, exist_ok=True)
+        os.chmod(odir, os.stat(os.path.dirname(odir)).st_mode & 0o777)
+    except OSError as e:
+        if not os.path.isdir(odir):
+            raise ValueError('cannot make the output folder: %s' % e)
+
 def add_job(r):
     s = load_settings()
     info = probe(safe(r.get('path', ''), s))
@@ -588,9 +611,11 @@ def add_job(r):
         name += '.mkv'
     if '/' in name or name.startswith('.') or len(name) > 200:
         raise ValueError('bad output name')
-    final = os.path.join(os.path.dirname(info['path']), name)
-    if os.path.exists(final) or os.path.exists(final + PARTIAL):
-        raise ValueError('a file with that output name already exists in the folder')
+    odir = out_folder(r, s, os.path.dirname(info['path']))  # redline-fix63
+    final = os.path.join(odir, name)
+    ow = bool(r.get('overwrite')) and os.path.isfile(final)  # redline-fix56: replace the existing file, but only after the new one passes the check
+    if (os.path.exists(final) and not ow) or os.path.exists(final + PARTIAL):
+        raise ValueError('a file with that output name already exists in the folder. Tick "Replace an existing file with this name" to overwrite it')
     replace = r.get('replace') or ''
     if replace:
         if not valid_id(replace) or not os.path.exists(job_path(replace)):
@@ -681,6 +706,9 @@ def add_job(r):
            'src_size': info['size'], 'src_hdr': v.get('transfer') == 'smpte2084' and mode == 'encode',
            'projected': int(projected), 'outname': name, 'titles': {str(i): t for i, t in titles.items()}, 'level': level, 'inputs': files,
            'ext_subs': [dict({k: v for k, v in x.items() if k != 'src'}, file=f) for x, f in zip(xsubs, files)]}
+    if ow:  # redline-fix56
+        job['overwrite'] = True
+    make_outdir(odir)  # redline-fix63
     write_json(job_path(jid), job)
     return {'job': jid}
 
@@ -1044,11 +1072,12 @@ def lib_delete(path, keep):  # redline-fix40: delete one copy of a duplicate, on
             write_json(LIBRARY, cache)
     return {'ok': True}
 
-def disc_list():  # redline-fix44: every disc (ISO, VIDEO_TS, BDMV) under the library folder, and whether a video file sits next to it
+def disc_list(plain=False):  # redline-fix44: every disc (ISO, VIDEO_TS, BDMV) under the library folder, and whether a video file sits next to it
     s = load_settings()
     root = lib_root(s)
     ex = skip_list(s)  # redline-fix45
     found = []
+    pool = []  # redline-fix54: every video file under the library folder
     truncated = False
     for dp, dn, fn in os.walk(root):
         dn[:] = [d for d in dn if not d.startswith('.') and not skipped(os.path.join(dp, d), ex)]
@@ -1064,27 +1093,302 @@ def disc_list():  # redline-fix44: every disc (ISO, VIDEO_TS, BDMV) under the li
                 p = os.path.join(dp, f)
                 if disc_kind_of(p):
                     found.append((p, 'iso', dp))
+            elif not f.startswith('.') and os.path.splitext(f)[1].lower() in VIDEO_EXT:
+                pool.append((dp, f))
         if len(found) >= 500:
             truncated = True
             break
     per = {}
     for p, k, dp in found:
         per[dp] = per.get(dp, 0) + 1
-    vids = {}
+    found.sort(key=lambda x: x[0].lower())  # redline-fix54: score every video in the library against every disc
+    ents = [disc_entry(p, k, root) for p, k, dp in found]
+    if plain:  # redline-fix59: just the discs, no matching and no reading
+        return {'root': root, 'discs': ents, 'truncated': truncated}
+    got = disc_matches(found, ents, per, pool, root)
     out = []
-    for p, k, dp in sorted(found, key=lambda x: x[0].lower()):
-        if dp not in vids:
-            try:
-                vids[dp] = sorted(n for n in os.listdir(dp) if not n.startswith('.') and os.path.splitext(n)[1].lower() in VIDEO_EXT and os.path.isfile(os.path.join(dp, n)))
-            except OSError:
-                vids[dp] = []
-        nm = norm(disc_name(p))
-        # one disc in the folder: any video file there belongs to it; several discs: the video name must match the disc name
-        have = [v for v in vids[dp] if per[dp] == 1 or nm in norm(v) or norm(os.path.splitext(v)[0]) in nm]
-        e = disc_entry(p, k, root)
-        e['video'] = have[:3]
+    with DISC_LOCK:  # redline-fix60
+        seq0 = DISC_SEQ[0]
+    for e in ents:
+        e['matches'] = got.get(e['path'], [])
+        full = disc_full_get(e['path'])
+        if full:
+            e['matches'], e['main_len'], e['checked'] = full['matches'], full['main_len'], True
+        e['video'] = [m['file'] for m in e['matches']]
         out.append(e)
-    return {'root': root, 'discs': out, 'truncated': truncated}
+    DISC_CUR[:] = [e['path'] for e in ents if e['matches']]
+    disc_refine_start()
+    return {'root': root, 'discs': out, 'truncated': truncated, 'pending': len(disc_pending()), 'seq': seq0}
+
+MATCH_MIN = 20  # redline-fix54: matches that score below this are not shown
+DISC_POOL = {}
+DISC_PROBE = {}
+DISC_FULL = {}  # redline-fix58: disc path -> the matches after the length check
+DISC_FAIL = {}
+DISC_CUR = []
+DISC_SEQ = [0]
+DISC_RUN = {'on': False}
+DISC_LOCK = threading.Lock()
+
+def disc_sig(p):
+    return tuple((m['path'], m['score']) for m in DISC_POOL.get(p, []))
+
+def disc_full_get(p):
+    f = DISC_FULL.get(p)
+    return f if f and f['sig'] == disc_sig(p) else None
+
+def disc_pending():
+    out = []
+    for p in list(DISC_CUR):
+        if disc_full_get(p) or DISC_FAIL.get(p) == disc_sig(p):
+            continue
+        out.append(p)
+    return out
+
+def disc_refine_run():
+    try:
+        while True:
+            todo = disc_pending()
+            if not todo:
+                break
+            todo.sort(key=lambda p: (-((DISC_POOL.get(p) or [{'score': 0}])[0]['score']), p.lower()))
+            for p in todo:
+                try:
+                    disc_match(p)
+                except Exception:
+                    DISC_FAIL[p] = disc_sig(p)
+                time.sleep(0.2)
+    finally:
+        with DISC_LOCK:
+            DISC_RUN['on'] = False
+    disc_refine_start()
+
+def disc_refine_start():
+    with DISC_LOCK:
+        if DISC_RUN['on'] or not disc_pending():
+            return
+        DISC_RUN['on'] = True
+    threading.Thread(target=disc_refine_run, daemon=True).start()
+
+def disc_scores(since):
+    try:
+        since = int(since or 0)
+    except ValueError:
+        since = 0
+    with DISC_LOCK:  # redline-fix60
+        top = DISC_SEQ[0]
+    d = {}
+    for p in list(DISC_CUR):
+        f = disc_full_get(p)
+        if f and f['seq'] > since:
+            d[p] = {'matches': f['matches'], 'main_len': f['main_len']}
+    return {'discs': d, 'seq': top, 'pending': len(disc_pending()), 'total': len(DISC_CUR)}
+
+def match_words(t, ign=frozenset()):  # redline-fix55: the words of a name, without years and without the words to ignore
+    w = set(re.findall(r'[a-z0-9]+', t.lower()))
+    y = {x for x in w if re.fullmatch(r'(?:19|20)\d\d', x)}
+    k = w - y  # redline-fix61: a name that is only a year (like 1917) keeps it
+    return (k - ign) or k or w
+
+def match_ignore(names):  # redline-fix55: words that cannot tell films apart: very short words, and words found in more than 5% of the names
+    df = {}
+    for n in names:
+        for x in match_words(n):
+            df[x] = df.get(x, 0) + 1
+    big = len(names) >= 40
+    return {x for x, c in df.items() if x.isalpha() and (len(x) <= 2 or (big and c > 0.05 * len(names)))}
+
+def match_name_points(a, b):  # redline-fix55: a = words of the disc name, b = words of the video name; up to 50 points, ramping up with how much of both names is shared
+    both = a & b
+    if not a or not b or not both:
+        return 0, ''
+    if a == b:
+        return 50, 'the names match exactly'
+    if all(x.isdigit() for x in both):  # redline-fix61: sharing only numbers (DVD 3 and Spiderman 3) says nothing about the film
+        return 0, ''
+    pts = int(round(50 * (len(both) / len(a)) * (len(both) / len(b))))
+    if not pts:
+        return 0, ''
+    return pts, 'the names share %s (%d of %d disc words, %d of %d video words)' % (', '.join(x.capitalize() for x in sorted(both)), len(both), len(a), len(both), len(b))
+
+def match_folder_points(vdir, dp, nvid, ndisc):  # redline-fix54
+    if vdir == dp:
+        if ndisc == 1 and nvid == 1:
+            return 30, 'the only disc and the only video in its folder'
+        if ndisc == 1:
+            return 15, 'the only disc in its folder (%d videos there)' % nvid
+        return 8, 'in the same folder as %d discs' % ndisc
+    if vdir.startswith(dp + '/'):
+        return 10, 'in a folder under the disc folder'
+    if vdir == os.path.dirname(dp):
+        return 8, 'in the folder above the disc folder'
+    if os.path.dirname(vdir) == os.path.dirname(dp):
+        return 5, 'in a neighboring folder'
+    return 0, ''
+
+def match_disc_names(p, k):  # redline-fix54: names a rip could carry: (name, weight, label)
+    if k == 'iso':
+        return [(os.path.splitext(os.path.basename(p))[0], 1.0, ''), (os.path.basename(os.path.dirname(p)), 0.6, ' (folder name)')]
+    d = os.path.dirname(p.rstrip('/'))
+    return [(os.path.basename(d), 1.0, ''), (os.path.basename(os.path.dirname(d)), 0.8, ' (outer folder name)')]
+
+def disc_matches(found, ents, per, pool, root):  # redline-fix54
+    ign = match_ignore([os.path.splitext(f)[0] for d, f in pool] + [n for p, k, dp in found for n, wt, lab in match_disc_names(p, k)])  # redline-fix55
+    vids, bydir, index = [], {}, {}
+    for i, (d, f) in enumerate(pool):
+        w = match_words(os.path.splitext(f)[0], ign)
+        vids.append((d, f, w))
+        bydir.setdefault(d, []).append(i)
+        for x in w:
+            index.setdefault(x, []).append(i)
+    sizes = {e['path']: e['size'] for e in ents}
+    out = {}
+    for p, k, dp in found:
+        dp = dp.rstrip('/')
+        names = [(match_words(n, ign), wt, lab) for n, wt, lab in match_disc_names(p, k) if n]
+        cand = set()
+        for w, wt, lab in names:
+            for x in w:
+                lst = index.get(x)
+                if lst and len(lst) <= 400:
+                    cand.update(lst)
+        for d, lst in bydir.items():
+            if d == dp or d.startswith(dp + '/') or d == os.path.dirname(dp) or os.path.dirname(d) == os.path.dirname(dp):
+                cand.update(lst)
+        ms = []
+        for i in cand:
+            d, f, w = vids[i]
+            best, why = 0, ''
+            for nw, wt, lab in names:
+                pts, y = match_name_points(nw, w)
+                pts = int(round(pts * wt))
+                if pts > best:
+                    best, why = pts, y + lab
+            fp, fy = match_folder_points(d, dp, len(bydir.get(d, [])), per.get(dp, 1))
+            if best < 10 and not fy.startswith('the only disc and'):
+                continue
+            full = os.path.join(d, f)
+            try:
+                vs = os.path.getsize(full)
+            except OSError:
+                continue
+            ds = sizes.get(p) or 0
+            sp, sy = (10, 'the size is plausible for this disc') if ds and 0.1 * ds <= vs <= 1.3 * ds else (0, '')
+            total = min(100, best + fp + sp)
+            if total < MATCH_MIN:
+                continue
+            ms.append({'path': full, 'file': f, 'dir': os.path.relpath(d, root) if d != root else '', 'size': vs,
+                       'score': total, 'why': [[t, n] for t, n in ((why, best), (fy, fp), (sy, sp)) if t]})  # redline-fix55: each reason with its points
+        ms.sort(key=lambda m: (-m['score'], m['path'].lower()))
+        out[p] = ms[:3]
+        DISC_POOL[p] = out[p]
+    return out
+
+def disc_match(path):  # redline-fix54: read the disc, compare its title lengths with the matched videos, and return their details
+    s = load_settings()
+    p = safe(path, s)
+    ms = DISC_POOL.get(p)
+    if not ms:
+        raise ValueError('no matches are stored for this disc, run the disc search again')
+    sig = disc_sig(p)  # redline-fix58
+    full = disc_full_get(p)
+    if full:
+        return {'matches': full['matches'], 'main_len': full['main_len']}
+    info = disc_open(p)
+    lens = [t['duration'] for t in info['titles'] if t.get('duration')]
+    main = next((t['duration'] for t in info['titles'] if t['title'] == info['main']), 0)
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+    out = []
+    for m0 in ms:
+        m = dict(m0)
+        try:
+            st = os.stat(m['path'])
+        except OSError:
+            continue
+        c = cache.get(m['path'])
+        if not (c and c.get('size') == st.st_size and c.get('streams')):
+            key = (m['path'], st.st_size, int(st.st_mtime))
+            c = DISC_PROBE.get(key)
+            if c is None:
+                try:
+                    pi = probe(m['path'])
+                    c = {'duration': pi['duration'], 'streams': pi['streams']}
+                except Exception as ex:
+                    c = {'error': str(ex)[:200]}
+                DISC_PROBE[key] = c
+        m['streams'] = c.get('streams') or []
+        m['duration'] = c.get('duration') or 0
+        m['error'] = c.get('error')
+        if m['duration'] and lens:
+            diff = min(abs(m['duration'] - t) / t for t in lens)
+            pts, y = ((45, 'the length matches a disc title (within 1%)') if diff <= 0.01 else
+                      (40, 'the length matches a disc title (within 2%)') if diff <= 0.02 else
+                      (25, 'the length is close to a disc title (within 5%)') if diff <= 0.05 else
+                      (10, 'the length is near a disc title (within 10%)') if diff <= 0.10 else
+                      (-25, 'the length is very different from every disc title') if diff > 0.20 else (0, ''))
+            m['score'] = max(0, min(100, m['score'] + pts))
+            if y:
+                m['why'] = m['why'] + [[y, pts]]
+        out.append(m)
+    out = [m for m in out if m['score'] >= MATCH_MIN]  # redline-fix61: after the length check a weak match is not a match
+    out.sort(key=lambda m: (-m['score'], m['path'].lower()))
+    with DISC_LOCK:  # redline-fix60: the number and the stored result change together
+        DISC_SEQ[0] += 1
+        DISC_FULL[p] = {'sig': sig, 'matches': out, 'main_len': main, 'seq': DISC_SEQ[0]}
+    return {'matches': out, 'main_len': main}
+
+def disc_video_delete(path, video):  # redline-fix62: delete one video that the disc finder matched to this disc
+    s = load_settings()
+    if not s['delete_original_enabled']:
+        raise ValueError('deleting is turned off in Settings')
+    p, v = safe(str(path), s), safe(str(video), s)
+    root = lib_root(s).rstrip('/') + '/'
+    if not v.startswith(root):
+        raise ValueError('only files in the library folder can be deleted here')
+    full = disc_full_get(p)
+    known = [m['path'] for m in DISC_POOL.get(p, [])] + [m['path'] for m in (full['matches'] if full else [])]
+    if v not in known:
+        raise ValueError('that video is not one of the matches for this disc, run the disc search again')
+    if not os.path.isfile(v):
+        raise ValueError('the file is missing, run the disc search again')
+    busy = set()
+    for j in list_jobs():
+        jj = read_json(job_path(j), {}) or {}
+        busy.update([jj.get('input'), jj.get('output')])
+    if v in busy:
+        raise ValueError('a queued or running job is using this file')
+    os.remove(v)
+    entries = history()
+    changed = False
+    for e in entries:
+        if e.get('in') == v and not e.get('original_deleted'):
+            e['original_deleted'] = True
+            changed = True
+            cmp_drop(e.get('id'))
+        if e.get('out') == v and not e.get('out_deleted'):
+            e['out_deleted'] = True
+            changed = True
+            cmp_drop(e.get('id'))
+    if changed:
+        history_write(entries)
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+        if cache.pop(v, None) is not None:
+            write_json(LIBRARY, cache)
+    with DISC_LOCK:  # every disc that listed this video loses it, with the stored scores kept in step
+        for q in list(DISC_POOL):
+            if not any(m['path'] == v for m in DISC_POOL[q]):
+                continue
+            f = DISC_FULL.get(q)
+            ok = bool(f) and f['sig'] == disc_sig(q)
+            DISC_POOL[q] = [m for m in DISC_POOL[q] if m['path'] != v]
+            if ok:
+                DISC_SEQ[0] += 1
+                DISC_FULL[q] = {'sig': disc_sig(q), 'matches': [m for m in f['matches'] if m['path'] != v], 'main_len': f['main_len'], 'seq': DISC_SEQ[0]}
+        top = DISC_SEQ[0]
+    f = disc_full_get(p)
+    return {'ok': True, 'matches': f['matches'] if f else DISC_POOL.get(p, []), 'main_len': f['main_len'] if f else 0, 'seq': top}
 
 def hist_info():  # redline-fix35
     def size(p):
@@ -1184,7 +1488,7 @@ def delete_original(jid, accept=False):
 
 # redline-names: bulk delete of verified originals
 def bulk_ok(e):
-    return e.get('result') == 'ok' and e.get('verified') and not e.get('original_deleted') and not e.get('out_deleted')
+    return e.get('result') == 'ok' and e.get('verified') and not e.get('original_deleted') and not e.get('out_deleted') and os.path.realpath(e.get('in') or '') != os.path.realpath(e.get('out') or '')  # redline-fix56: a file that replaced itself has no separate original
 
 def bulk_list():
     s = load_settings()
@@ -2410,6 +2714,190 @@ def disc_title(path, title):
     info.update(disc_title=t, kind=k)
     return info
 
+SET_WORDS = ('cd', 'disc', 'disk', 'dvd', 'part', 'pt')  # redline-fix59: the words Plex accepts before a part number
+
+def disc_set_num(name):
+    ms = re.findall(r'(?<![a-z])(?:cd|disc|disk|dvd|part|pt)[\s._-]*0*(\d{1,2})(?!\d)', name or '', re.I)
+    return int(ms[-1]) if ms else None
+
+def disc_siblings(path):  # redline-fix59: the other discs next to this one, and whether they look like a numbered set
+    s = load_settings()
+    root = os.path.realpath(s['media_root'])
+    p = safe(path, s)
+    k = disc_kind_of(p)
+    if not k:
+        raise ValueError('not a disc: pick an .iso file, a VIDEO_TS folder or a BDMV folder')
+    items = []
+    try:
+        if k == 'iso':
+            cont = os.path.dirname(p)
+            for f in sorted(os.listdir(cont), key=str.lower)[:200]:
+                fp = os.path.join(cont, f)
+                if f.lower().endswith('.iso') and not f.startswith('.') and os.path.isfile(fp) and disc_kind_of(fp):
+                    items.append((fp, f[:-4]))
+        else:
+            cont = os.path.dirname(os.path.dirname(p.rstrip('/')))
+            for f in sorted(os.listdir(cont), key=str.lower)[:200]:
+                dp = os.path.join(cont, f)
+                if f.startswith('.') or not os.path.isdir(dp):
+                    continue
+                for sub in ('VIDEO_TS', 'BDMV'):
+                    c = os.path.join(dp, sub)
+                    if os.path.isdir(c) and disc_kind_of(c):
+                        items.append((c, f))
+                        break
+    except OSError:
+        items = []
+    if k == 'iso':
+        cont = os.path.dirname(p)
+    else:
+        cont = os.path.dirname(os.path.dirname(p.rstrip('/')))
+    if not any(x[0] == p for x in items):
+        items.append((p, os.path.basename(p)[:-4] if k == 'iso' else os.path.basename(os.path.dirname(p.rstrip('/')))))
+    nums = [disc_set_num(n) for fp, n in items]
+    auto = len(items) >= 2 and None not in nums and len(set(nums)) == len(nums)
+    out = [{'path': fp, 'name': os.path.relpath(fp, root), 'num': nums[i] if auto else i + 1} for i, (fp, n) in enumerate(items)]
+    if k == 'iso':
+        base = os.path.basename(p)[:-4]
+        movie = re.sub(r'[\s._-]*(?:cd|disc|disk|dvd|part|pt)[\s._-]*\d{1,2}\s*$', '', base, flags=re.I).strip(' ._-') or base
+        return {'discs': out, 'auto': auto, 'movie': movie, 'dir': cont, 'dirbase': None}
+    if not auto:
+        dd = os.path.dirname(p.rstrip('/'))
+        return {'discs': out, 'auto': False, 'movie': os.path.basename(dd), 'dir': dd, 'dirbase': os.path.dirname(dd)}
+    movie = os.path.basename(cont)
+    return {'discs': out, 'auto': True, 'movie': movie, 'dir': os.path.join(os.path.dirname(cont), movie), 'dirbase': os.path.dirname(cont)}
+
+def disc_set_map(by0, idx, by2):  # redline-fix59: for each chosen track of the first disc, the matching track of another disc (same kind, language and format, and channels for audio)
+    used, out = set(), []
+    for i in idx:
+        a = by0[i]
+        j = None
+        for x in sorted(by2.values(), key=lambda v: v['index']):
+            if x['index'] in used or x['type'] != a['type'] or (x.get('lang') or 'und') != (a.get('lang') or 'und') or x.get('codec') != a.get('codec'):
+                continue
+            if a['type'] == 'audio' and x.get('channels') != a.get('channels'):
+                continue
+            j = x['index']
+            break
+        if j is None:
+            return None, a
+        used.add(j)
+        out.append(j)
+    return out, None
+
+def disc_add_set(r):  # redline-fix59: add every disc of a set with the same settings, named Movie - disk1.mkv and so on, in one folder
+    s = load_settings()
+    st = r.get('set')
+    if not isinstance(st, dict):
+        raise ValueError('no set given')
+    name = str(st.get('name', '')).strip()
+    word = str(st.get('word', 'disk')).strip().lower()
+    if word not in SET_WORDS:
+        raise ValueError('the word must be one of: ' + ', '.join(SET_WORDS))
+    if not name or '/' in name or name.startswith('.') or len(name) > 150 or any(ord(c) < 32 for c in name):
+        raise ValueError('bad movie name')
+    raw = st.get('parts')
+    if not isinstance(raw, list) or not 2 <= len(raw) <= 8:
+        raise ValueError('pick 2 to 8 discs for a set (Plex stacks at most 8 parts)')
+    items = []
+    for x in raw:
+        try:
+            n = int(x.get('num'))
+            pr = str(x.get('path', ''))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError('bad disc in the set')
+        if not 1 <= n <= 99:
+            raise ValueError('part numbers go from 1 to 99')
+        items.append((n, safe(pr, s)))
+    if len({n for n, p in items}) != len(items) or len({p for n, p in items}) != len(items):
+        raise ValueError('every disc needs its own part number')
+    mine = safe(str(r.get('path', '')), s)
+    if mine not in [p for n, p in items]:
+        raise ValueError('the disc you are on must be one of the parts')
+    dirp = str(st.get('dir', '')).strip()
+    if not dirp:
+        raise ValueError('pick the folder for the set')
+    odir = safe(dirp, s)
+    if os.path.exists(odir) and not os.path.isdir(odir):
+        raise ValueError('that folder name is already a file')
+    items.sort()
+    try:
+        title = int(r.get('title'))
+    except (TypeError, ValueError):
+        raise ValueError('pick a title')
+    audio = [int(i) for i in r.get('audio', [])]
+    subs = [int(i) for i in r.get('subs', [])]
+    d0 = disc_open(mine)
+    pre0, src0 = disc_input(d0['path'], d0['kind'], title)
+    info0 = probe(d0['path'], pre=pre0, ffin=src0)
+    by0 = {x['index']: x for x in info0['streams']}
+    if any(i not in by0 for i in audio + subs):
+        raise ValueError('bad track')
+    t0 = next((x for x in d0['titles'] if x['title'] == title), None)
+    dur0 = info0['duration'] or (t0 or {}).get('duration') or 0
+    level = r.get('level') if isinstance(r.get('level'), dict) else None
+    try:
+        hint = float(r.get('projected'))
+    except (TypeError, ValueError):
+        hint = 0
+    taken = {(read_json(job_path(j), {}) or {}).get('output') for j in list_jobs()}
+    plans, exist = [], []
+    for n, pth in items:
+        fn = '%s - %s%d.mkv' % (name, word, n)
+        final = os.path.join(odir, fn)
+        if os.path.exists(final) and not r.get('overwrite'):
+            exist.append(fn)
+        if final in taken:
+            raise ValueError('another queued job already writes %s' % fn)
+        r2 = {k: v for k, v in r.items() if k != 'set'}
+        r2.update(outdir=odir, outname=fn, replace='', newfolder='')  # redline-fix63
+        if pth != mine:
+            d2 = disc_open(pth)
+            if d2['scrambled']:
+                raise ValueError('%s is still encrypted (CSS), make a decrypted copy first' % d2['name'])
+            t2 = d2['main']
+            pre2, src2 = disc_input(d2['path'], d2['kind'], t2)
+            info2 = probe(d2['path'], pre=pre2, ffin=src2)
+            by2 = {x['index']: x for x in info2['streams']}
+            a2, bad = disc_set_map(by0, audio, by2)
+            if bad is None:
+                s2, bad = disc_set_map(by0, subs, by2)
+            if bad is not None:
+                raise ValueError('%s has no %s track like the one you picked (%s)' % (d2['name'], 'audio' if bad['type'] == 'audio' else 'subtitle', ' '.join(str(v) for v in (bad.get('lang'), bad.get('codec')) if v)))
+            tmap = dict(zip(audio + subs, a2 + s2))
+            titles2 = {}
+            for k, v in (r.get('titles') or {}).items():
+                try:
+                    k = int(k)
+                except (TypeError, ValueError):
+                    continue
+                if k in tmap:
+                    titles2[str(tmap[k])] = v
+            lv2 = level
+            if level:
+                try:
+                    ls = int(level.get('src'))
+                except (TypeError, ValueError):
+                    ls = -1
+                if ls in by0:
+                    m, bad = disc_set_map(by0, [ls], by2)
+                    if bad is not None:
+                        raise ValueError('%s has no audio track like the Dialogue Leveler source you picked' % d2['name'])
+                    lv2 = dict(level, src=m[0])
+            dur2 = info2['duration'] or 0
+            r2.update(path=d2['path'], title=t2, audio=a2, subs=s2, titles=titles2, level=lv2, ext_subs=[],
+                      projected=(hint * dur2 / dur0) if hint and dur0 and dur2 else 0)
+        plans.append(r2)
+    if exist:
+        raise ValueError('these files already exist: %s. Tick "Replace an existing file with this name" to overwrite them' % ', '.join(exist))
+    jobs = []
+    for r2 in plans:
+        try:
+            jobs.append(disc_add(r2)['job'])
+        except ValueError as e:
+            raise ValueError('%s%s' % (e, (' (these were already added: %d)' % len(jobs)) if jobs else ''))
+    return {'jobs': jobs}
+
 def disc_add(r):
     # copy one title to MKV, all chosen tracks as they are (LPCM as FLAC, Matroska has no DVD or Blu-ray LPCM)
     s = load_settings()
@@ -2441,9 +2929,16 @@ def disc_add(r):
         name += '.mkv'
     if '/' in name or name.startswith('.') or len(name) > 200:
         raise ValueError('bad output name')
-    final = os.path.join(os.path.dirname(d['path']), name)
-    if os.path.exists(final) or os.path.exists(final + PARTIAL):
-        raise ValueError('a file with that output name already exists in the folder')
+    odir = os.path.dirname(d['path'])  # redline-fix59: the output goes next to the disc, in the set folder, or where the edited job already writes
+    if not r.get('outdir') and r.get('replace') and valid_id(r.get('replace')):
+        oj = read_json(job_path(r['replace']), {}) or {}
+        if oj.get('output'):
+            odir = os.path.dirname(oj['output'])
+    odir = out_folder(r, s, odir)  # redline-fix63: the folder chosen on the page, and an optional new folder inside it
+    final = os.path.join(odir, name)
+    ow = bool(r.get('overwrite')) and os.path.isfile(final)  # redline-fix56
+    if (os.path.exists(final) and not ow) or os.path.exists(final + PARTIAL):
+        raise ValueError('a file with that output name already exists in the folder. Tick "Replace an existing file with this name" to overwrite it')
     replace = r.get('replace') or ''
     if replace:
         if not valid_id(replace) or not os.path.exists(job_path(replace)):
@@ -2546,6 +3041,15 @@ def disc_add(r):
            'level': level, 'dpre': dpre, 'inputs': files,
            'ext_subs': [dict({k: v for k, v in x.items() if k != 'src'}, file=f) for x, f in zip(xsubs, files)],
            'disc': {'kind': d['kind'], 'title': title, 'image': d['image'], 'name': d['name']}}
+    if ow:  # redline-fix56
+        job['overwrite'] = True
+    if not os.path.isdir(odir):  # redline-fix59: a set gets its own folder, made like the folder around it
+        try:
+            os.makedirs(odir, exist_ok=True)
+            os.chmod(odir, os.stat(os.path.dirname(odir)).st_mode & 0o777)
+        except OSError as e:
+            if not os.path.isdir(odir):
+                raise ValueError('cannot make the output folder: %s' % e)
     write_json(job_path(jid), job)
     return {'job': jid}
 
@@ -2837,7 +3341,13 @@ class H(BaseHTTPRequestHandler):
             elif u.path == '/hist_info':
                 self.send(200, hist_info())
             elif u.path == '/disc_list':
-                self.send(200, disc_list())
+                self.send(200, disc_list(bool(q('plain'))))
+            elif u.path == '/disc_match':  # redline-fix54
+                self.send(200, disc_match(q('path')))
+            elif u.path == '/disc_scores':  # redline-fix58
+                self.send(200, disc_scores(q('since')))
+            elif u.path == '/disc_set':  # redline-fix59
+                self.send(200, disc_siblings(q('path')))
             elif u.path == '/hist_view':
                 self.send(200, hist_view(q('what')))
             elif u.path in ('/rest', '/ha'):  # redline-fix39: /rest is the name to use, /ha keeps working for anything already pointed at it
@@ -2913,6 +3423,7 @@ class H(BaseHTTPRequestHandler):
                 '/order': lambda: set_order(r.get('ids', [])),
                 '/add': lambda: add_job(dict(r, _by=who(self.headers))),
                 '/add_disc': lambda: disc_add(dict(r, _by=who(self.headers))),
+                '/add_disc_set': lambda: disc_add_set(dict(r, _by=who(self.headers))),
                 '/clear': clear_history,
                 '/hist_clear_jobs': jobs_clear,
                 '/hist_clear_cancelled': hist_clear_cancelled,
@@ -2922,6 +3433,7 @@ class H(BaseHTTPRequestHandler):
                 '/delete_output': lambda: delete_output(r.get('id', '')),
                 '/delete_originals': lambda: delete_originals(r.get('ids')),
                 '/lib_delete': lambda: lib_delete(r.get('path', ''), r.get('keep', '')),
+                '/disc_video_delete': lambda: disc_video_delete(r.get('path', ''), r.get('video', '')),  # redline-fix62
                 '/dup_ids': lambda: dup_ids(r.get('paths')),
                 '/dup_keep': lambda: dup_keep(r.get('paths')),
                 '/dup_keep_reset': dup_keep_reset,

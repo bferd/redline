@@ -27,6 +27,7 @@ DEFAULTS = {
     'target_2160': 18,
     'target_1080': 8,
     'target_720': 5,
+    'target_480': 0,  # redline-fix63: SD target in Mb/s, 0 keeps SD video as it is
     'remux_factor': 1.8,
     'old_codec_factor': 1.25,
     'languages': 'eng,en',
@@ -340,6 +341,7 @@ def save_settings(new):
     num('target_2160', 2, 80, int)
     num('target_1080', 1, 40, int)
     num('target_720', 1, 20, int)
+    num('target_480', 0, 20, int)  # redline-fix63
     num('remux_factor', 1, 10)
     num('old_codec_factor', 1, 10)
     num('min_savings_gb', 0, 100)
