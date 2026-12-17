@@ -23,11 +23,12 @@ The Library lists every video in one folder tree, with a verdict for each file.
 - Wrong size and bitrate tags in the file are ignored, so a small file is not mistaken for a remux.
 
 **Filters**
-- **Duplicates** groups files with the same title and year (or season and episode) and about the same length. The length tolerance is a setting. Extras and featurettes are left out.
+- **Duplicates** groups files with the same title and year (or season and episode) and about the same length. The length tolerance is a setting. Extras, featurettes and parts of one movie (pt1, pt2) are left out.
 - **Discs** shows every DVD and Blu-ray found, with its size and the video files that likely came from it. Open a row to see the match score, compare the video with what Redline would make, or delete it to make a better rip.
 
 **Compare and editions**
-- **Compare** shows a duplicate group side by side.
+- **Compare** shows a duplicate group side by side, with a slider, flip and a Play view.
+- **Organize** walks you through a group: same file or different, which to keep, the name and where each file goes. Names follow a template in Settings. Files can move to another folder or disk, and Undo puts them back.
 - Give each file a Plex-readable edition tag so Plex lists them separately.
 - Or delete one copy, if **Allow deleting** is on.
 
