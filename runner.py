@@ -388,6 +388,7 @@ def main():
                 failed = len([e for e in h if e.get('result') == 'failed'])
                 send('queue', 'Encode queue finished', '%d done, %d failed, saved %s.' % (len(ok), failed, fmt_size(saved)),
                      extra={'done': len(ok), 'failed': failed, 'saved_gb': gbr(saved)})
+                write_json(CONTROL, {'run': False})  # redline-fix71: the queue is finished and empty, so the button goes back to Start
             had_work = False
             runner_state('idle')
         time.sleep(2)

@@ -198,12 +198,15 @@ body.ovopen{overflow:hidden}
 @media (max-width:700px){.ovl{padding:0}.ovp,#libBox .ovp,#settingsBox .ovp{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}.ovh{padding:10px 10px 10px 14px;flex-wrap:wrap}.ovh h2{font-size:21px}.ovb{padding:12px}#addBox #browser{max-height:50vh}}
 /*redline-compare*/
 #cmpBox .ovp{width:min(1500px,100%);height:calc(100dvh - 48px)}
+#dupBox .ovp{width:min(1500px,100%)}/*redline-fix90*/
 #cmpBox .ovb{display:flex;flex-direction:column;gap:12px;padding-top:12px}
 .cbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .cbar .seg{display:inline-flex;border:1px solid #303b4d;border-radius:9px;overflow:hidden}
 .cbar .seg button{border:0;border-radius:0;background:transparent;padding:6px 12px}
 .cbar .seg button.on{background:#f5b83d;color:#1d1503;font-weight:600}
 .cspots{display:flex;flex-wrap:wrap;gap:6px}
+.cpl-stage{display:flex;gap:10px;margin-top:8px}.cpl-side{position:relative;flex:1;min-width:0;background:#000;border-radius:12px;overflow:hidden}.cpl-side video{display:block;width:100%;max-height:58vh;background:#000}.cpl-side .clab.l{left:10px}
+.cpl-ctl{display:flex;gap:12px;align-items:center;margin-top:8px}.cpl-ctl input[type=range]{flex:1}.cpl-note{margin-top:8px}.cpl-note.warn{color:#f5b83d}.cpl-opts{margin-top:8px}.cpl-opts label{display:inline-flex;gap:6px;align-items:center}
 .cspots button{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;padding:5px 11px;line-height:1.15}
 .cspots button.on{border-color:#5ccfe6;background:rgba(92,207,230,.12)}
 .cspots small{color:#8b96aa;font-size:12px}
@@ -293,7 +296,7 @@ input[type=password]{box-sizing:border-box;background:#0c1117;color:#e8edf4;bord
 <div class="cols"><div class="card"><input id="q" placeholder="Search here and in subfolders..." oninput="searchDeb()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"><div id="browser">Loading...</div></div><div class="card" id="detail"><span class="muted">Pick a video file on the left.</span></div></div></div></div></div>
 
 <div id="libBox" class="ovl" hidden role="dialog" aria-modal="true" aria-labelledby="libT"><div class="ovp"><div class="ovh"><h2 id="libT">Library</h2><button class="icon ovx" title="Close" aria-label="Close" onclick="ovClose()">&#10005;</button></div><div class="ovb"><div class="card">
-<div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><span id="scanst" class="muted"></span></div>
+<div class="lctl"><button id="scanBtn" onclick="scanToggle()">Scan library</button><button id="orgUndoBtn" style="display:none;margin-left:6px" onclick="orgUndo()">Undo last organize</button><span id="scanst" class="muted"></span></div>
 <div class="bar" id="scanbarw" style="display:none"><div class="fill" id="scanbar" style="width:0%"></div></div>
 <div class="lctl"><select id="lf" onchange="$('lhd').checked=false;DISCS=null;renderLib()"><option value="worth">Worth doing (re-encode or remux)</option><option value="encode">Re-encode</option><option value="remux">Remux only</option><option value="kept">Done, original kept</option><option value="done">Done in Redline</option><option value="dups">Duplicates</option><option value="leave">Leave it</option><option value="error">Could not read</option><option value="discs">Discs (DVD and Blu-ray)</option><option value="all">All files</option></select><label class="chk" id="lhl" style="margin-left:10px;white-space:nowrap"><input type="checkbox" id="lhd" onchange="renderLib()"> Hide files done in Redline</label>
 <input type="text" id="lq" placeholder="Filter by name..." oninput="renderLib()" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" style="flex:1;min-width:160px"></div>
@@ -327,7 +330,7 @@ function addState(){const d=$('detail');if(!d||!P)return null;return JSON.string
 function addSnap(){ADDSNAP=addState();}
 function addDirty(){return !!P&&addState()!==ADDSNAP;}
 async function histDel(id){try{await api('hist_delete',{id});}catch(e){alert(e.message)}tick();}
-async function histClear(id,ask){if(ask&&!confirm('Remove this row from the Finished list? Nothing is deleted, but you will not be able to delete the original from here.'))return;try{await api('hist_delete',{id});}catch(e){alert(e.message)}tick();}/*redline-fix14*/
+async function histClear(id,ask){if(ask&&!await orgAsk('Remove this row from the Finished list? Nothing is deleted, but you will not be able to delete the original from here.'))return;try{await api('hist_delete',{id});}catch(e){alert(e.message)}tick();}/*redline-fix14*/
 async function histRestore(id){try{await api('hist_restore',{id});lastQueue='';}catch(e){alert(e.message)}tick();}
 function ovAsk(n){return !ovDirty(n)||confirm(n=='settings'?'Close settings without saving your changes?':editing?'Close without saving changes to this queued job?':'Close without adding this file to the queue?');}
 function ovDiscard(n){if(n=='cmp'){CMP=null;return;}if(n=='bulk'){BULK=null;return;}if(n=='settings'){SDIRTY=false;loadSettings().catch(()=>{});}else if(n=='add'&&P){editing=null;P=null;$('detail').innerHTML='<span class="muted">Pick a video file on the left.</span>';}}
@@ -341,6 +344,7 @@ function ovOpen(n){if(OV===n)return;if(n!='add')LIBBACK=false;
 function ovClose(fromPop){if(!OV)return true;const n=OV;
  if(!ovAsk(n)){if(fromPop){try{history.pushState({rlov:n},'');}catch(e){}}return false;}
  if(n=='add'&&LIBBACK){LIBBACK=false;ovDiscard(n);ovOpen('lib');return true;}
+ if(n=='cmp'&&CMPBACK){CMPBACK=false;ovDiscard(n);ovOpen('dup');dupDraw();return true;}/*redline-fix72*/
  if(n=='dup'){DUPG=null;ovOpen('lib');return true;}/*redline-fix41*/
  ovDiscard(n);OV=null;document.body.classList.remove('ovopen');ovHide(n);
  if(!fromPop&&history.state&&history.state.rlov){try{history.back();}catch(e){}}
@@ -354,20 +358,21 @@ document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('#se
 document.addEventListener('change',e=>{if(e.target.closest&&e.target.closest('#settings'))SDIRTY=true;},true);
 
 /*redline-compare-js*/let CMP=null;
-function cmpOpen(id){CMP={id,i:0,t:null,view:'slide',zoom:0,cx:50,shownew:false,info:null,seq:0};ovOpen('cmp');
+function cmpOpen(id){CMPBACK=false;CMP={id,i:0,t:null,view:'slide',zoom:0,cx:50,shownew:false,info:null,seq:0};ovOpen('cmp');
  $('cmpBody').innerHTML='<div class="muted">Reading both files...</div>';
  api('compare?id='+encodeURIComponent(id)).then(d=>{if(!CMP||CMP.id!==id)return;CMP.info=d;CMP.t=d.spots[0];cmpRender();cmpScoreAll();}).catch(e=>{$('cmpBody').innerHTML='<span class="bad">'+esc(e.message)+'</span>';});}
 const ctime=t=>{t=Math.max(0,t||0);const s=Math.floor(t);return clock(s)+'.'+String(Math.round((t-s)*1000)).padStart(3,'0').slice(0,2);};
 function cmpRender(){const d=CMP.info;if(!d)return;
  const sc=Object.values(d.ssim||{}),spotsc=d.spots.map(t=>d.ssim[String(Math.round(t*1000))]).filter(x=>x!=null);
- $('cmpBody').innerHTML=`<div class="muted" style="overflow-wrap:anywhere">${esc(fname(d.in))} &rarr; ${esc(fname(d.out))}${d.hdr?' &middot; HDR shown tonemapped to SDR':''}</div>
- <div class="cbar"><span class="seg"><button data-v="slide" onclick="cmpView('slide')">Slider</button><button data-v="flip" onclick="cmpView('flip')">Flip</button></span>
- <span class="seg"><button data-z="0" onclick="cmpZoom(0)">Fit</button><button data-z="1" onclick="cmpZoom(1)">100%</button><button data-z="2" onclick="cmpZoom(2)">200%</button></span>
+ $('cmpBody').innerHTML=`<div class="muted" style="overflow-wrap:anywhere">${d.dup?esc('File A: '+cmpSp(d.in))+'<br>'+esc('File B: '+cmpSp(d.out)):esc(fname(d.in))+' &rarr; '+esc(fname(d.out))}${d.hdr?' &middot; HDR shown tonemapped to SDR':''}${/*redline-fix73*/d.crop&&(d.crop[0]||d.crop[1])?'<br>Black bars are cropped on '+[d.crop[0]?cmpNm()[0]:'',d.crop[1]?cmpNm()[1]:''].filter(Boolean).join(' and ')+' so the pictures line up.':''}</div>
+ <div class="cbar"><span class="seg"><button data-v="slide" onclick="cmpView('slide')">Slider</button><button data-v="flip" onclick="cmpView('flip')">Flip</button><button data-v="play" onclick="cmpPlayOn()">Play</button></span>
+ <span class="seg" id="czoomseg"><button data-z="0" onclick="cmpZoom(0)">Fit</button><button data-z="1" onclick="cmpZoom(1)">100%</button><button data-z="2" onclick="cmpZoom(2)">200%</button></span>
  <input type="text" id="cmpT2" placeholder="h:mm:ss" style="width:110px" onkeydown="if(event.key=='Enter')cmpGoto(this.value)"><button onclick="cmpGoto($('cmpT2').value)">Go</button>
  <button onclick="cmpNudge(-1)" title="Back one frame">&#9664; 1 frame</button><button onclick="cmpNudge(1)" title="Forward one frame">1 frame &#9654;</button></div>
  <div class="cspots" id="cspots"></div>
- <div class="cwrap"><div class="cstage" id="cstage"><div class="cpic" id="cpic"><img class="corig" id="cimgO" alt="Original frame"><img class="cnew" id="cimgN" alt="New copy frame"><div class="chandle" id="chandle" style="opacity:0"></div></div></div><span class="clab l" id="clabL">Original</span><span class="clab r">New</span><div class="cmsg" id="cmsg"></div></div>
- <div class="cfoot"><span>Closeness <b id="cscore">...</b> <span class="muted">this frame</span> &middot; <b id="cavg">...</b> <span class="muted">average of the ${d.spots.length} spots</span><div class="help">How close the new copy looks to the original, from 0 to 100. Higher is closer.</div></span>
+ <div class="cwrap"><div class="cstage" id="cstage"><div class="cpic" id="cpic"><img class="corig" id="cimgO" alt="Original frame"><img class="cnew" id="cimgN" alt="New copy frame"><div class="chandle" id="chandle" style="opacity:0"></div></div></div><span class="clab l" id="clabL">${cmpNm()[0]}</span><span class="clab r">${cmpNm()[1]}</span><div class="cmsg" id="cmsg"></div></div>
+ <div id="cplay" hidden></div>
+ <div class="cfoot"><span>Closeness <b id="cscore">...</b> <span class="muted">this frame</span> &middot; <b id="cavg">...</b> <span class="muted">average of the ${d.spots.length} spots</span><div class="help">${d.dup?'How close File B looks to File A, from 0 to 100. Higher is closer.':'How close the new copy looks to the original, from 0 to 100. Higher is closer.'}</div></span>
  <span class="help">Space flips, arrow keys change spot, Z zooms</span>${d.delete_enabled&&d.verified?'<button class="danger" onclick="cmpDel()">Delete original</button>':''}</div>`;
  cmpSpots();cmpView(CMP.view);cmpZoom(CMP.zoom);cmpLoad();cmpDrag();}
 function cmpSpots(){const d=CMP.info,el=$('cspots');if(!el)return;
@@ -379,7 +384,7 @@ async function cmpScoreAll(){const c=CMP;if(!c)return;const list=[c.t,...c.info.
  for(const t of list){if(CMP!==c)return;const k=String(Math.round(t*1000));if(c.info.ssim[k]!=null)continue;
   try{const r=await api('compare_ssim?id='+encodeURIComponent(c.id)+'&t='+t);c.info.ssim[String(Math.round(r.t*1000))]=r.ssim;c.info.ssim[k]=r.ssim;}catch(e){c.info.ssim[k]=null;$('cscore')&&($('cscore').textContent='?');break;}
   if(CMP===c)cmpSpots();}}
-function cmpLoad(){const c=CMP,d=c.info,seq=++c.seq,u=w=>'compare_frame?id='+encodeURIComponent(c.id)+'&w='+w+'&t='+c.t.toFixed(3);
+function cmpLoad(){if(CMP.view=='play'){cplLoad();return;}const c=CMP,d=c.info,seq=++c.seq,u=w=>'compare_frame?id='+encodeURIComponent(c.id)+'&w='+w+'&t='+c.t.toFixed(3);
  const m=$('cmsg');m.textContent='Grabbing frames at '+ctime(c.t)+(d.hdr?' (tonemapping takes a few seconds)':'')+' ...';
  const get=w=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=u(w);});
  Promise.all([get('o'),get('n')]).then(async([a,b])=>{try{await Promise.all([a.decode(),b.decode()]);}catch(e){}
@@ -391,13 +396,62 @@ function cmpLoad(){const c=CMP,d=c.info,seq=++c.seq,u=w=>'compare_frame?id='+enc
  cmpSpots();if(d.ssim[String(Math.round(c.t*1000))]==null)cmpScoreAll();}
 function cmpSize(){const p=$('cpic'),im=$('cimgO');if(!p||!im)return;const z=CMP.zoom;
  if(!z){p.style.width=p.style.height='';return;}p.style.width=im.naturalWidth*z/devicePixelRatio+'px';p.style.height=im.naturalHeight*z/devicePixelRatio+'px';}
-function cmpView(v){CMP.view=v;const p=$('cpic');if(!p)return;p.classList.toggle('flip',v=='flip');p.classList.toggle('shownew',CMP.shownew);
- $('clabL').textContent=v=='flip'?(CMP.shownew?'New':'Original'):'Original';
+function cmpView(v){if(CMP.view=='play'){cmpPlayOff();CMP.view=v;cmpLoad();}CMP.view=v;const p=$('cpic');if(!p)return;p.classList.toggle('flip',v=='flip');p.classList.toggle('shownew',CMP.shownew);
+ $('clabL').textContent=v=='flip'?(CMP.shownew?cmpNm()[1]:cmpNm()[0]):cmpNm()[0];
  document.querySelectorAll('#cmpBody [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v==v));cmpSnap();}
 function cmpZoom(z){CMP.zoom=z;const s=$('cstage');if(!s)return;s.classList.toggle('zoom',z>0);document.querySelectorAll('#cmpBody [data-z]').forEach(b=>b.classList.toggle('on',+b.dataset.z==z));cmpSize();cmpCenter();const _cp=$('cpic');if(_cp)_cp.style.removeProperty('--cy');}
 function cmpCenter(){const s=$('cstage'),p=$('cpic');if(!s||!p||!CMP.zoom)return;const x=(CMP.view=='flip'?50:CMP.cx)/100;CMP.ps=Date.now();
  s.scrollLeft=Math.max(0,x*p.offsetWidth-s.clientWidth/2);s.scrollTop=Math.max(0,p.offsetHeight/2-s.clientHeight/2);}
 function cmpFlip(){if(CMP.view!='flip')cmpView('flip');CMP.shownew=!CMP.shownew;cmpView('flip');}
+/*redline-fix68*/
+let CPL=null,CPLT=null,CPLD=null;
+const cplFmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');};
+function cplHTML(){return `<div class="cpl-note muted" id="cplnote"></div>
+ <div class="cpl-stage"><div class="cpl-side"><video id="cplvo" muted playsinline preload="auto" onloadedmetadata="cplTime()"></video><span class="clab l">${cmpNm()[0]}</span></div><div class="cpl-side"><video id="cplvn" muted playsinline preload="auto"></video><span class="clab l">${cmpNm()[1]}</span></div></div>
+ <audio id="cpla" preload="auto"></audio>
+ <div class="cpl-ctl"><button id="cplbtn" onclick="cplToggle()" disabled>Play</button><input type="range" id="cplseek" min="0" max="1000" value="0" oninput="cplSeek(this.value)"><span id="cpltime" class="muted">0:00 / 0:00</span></div>
+ <div class="cbar cpl-opts"><label>Sound from <select id="cplsrc" onchange="cplPick()"></select></label>
+ <label>Volume <input type="range" id="cplvol" min="0" max="100" value="100" oninput="cplVol(this.value)"></label>
+ <label>Length <select id="cpllen" onchange="cplLoad()"><option>15</option><option selected>30</option><option>60</option></select> s</label>
+ <label>${cmpNm()[1]} starts <input type="number" id="cploff" value="0" step="0.1" style="width:80px" onchange="cplLoad()"> s later</label>
+ <span class="seg"><button onclick="cplOff(-1)">-1 s</button><button onclick="cplOff(-0.1)">-0.1</button><button onclick="cplOff(0.1)">+0.1</button><button onclick="cplOff(1)">+1 s</button></span></div>`;}
+function cmpPlayOn(){const c=CMP;if(!c||!c.info||c.view=='play')return;c.view='play';
+ document.querySelectorAll('#cmpBody [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v=='play'));
+ const w=document.querySelector('#cmpBody .cwrap'),z=$('czoomseg'),pl=$('cplay');if(w)w.style.display='none';if(z)z.style.display='none';
+ pl.hidden=false;pl.innerHTML=cplHTML();cplLoad();}
+function cmpPlayOff(){cplPause();const pl=$('cplay'),w=document.querySelector('#cmpBody .cwrap'),z=$('czoomseg');if(pl){pl.hidden=true;pl.innerHTML='';}if(w)w.style.display='';if(z)z.style.display='';CPL=null;}
+async function cplLoad(){const c=CMP;if(!c||c.view!='play'||!$('cplay'))return;const seq=c.pseq=(c.pseq||0)+1;
+ const len=+$('cpllen').value||30,off=+$('cploff').value||0,id=encodeURIComponent(c.id),note=$('cplnote');
+ cplPause();cmpSpots();$('cplbtn').disabled=true;note.className='cpl-note muted';note.textContent='Making the clips from '+clock(c.t)+' (a few seconds, longer for 4K or HDR)...';
+ try{const [o,n]=await Promise.all([api('compare_clip?id='+id+'&w=o&t='+c.t+'&len='+len),api('compare_clip?id='+id+'&w=n&t='+Math.max(0,c.t+off)+'&len='+len)]);
+  if(CMP!==c||c.pseq!==seq||c.view!='play')return;CPL={o,n};
+  $('cplvo').src=o.video;$('cplvn').src=n.video;
+  const sel=$('cplsrc');sel.innerHTML='<option value="">No sound</option>'+['o','n'].map(s=>(CPL[s].audio||[]).map((a,k)=>`<option value="${s}:${k}">${s=='o'?cmpNm()[0]:cmpNm()[1]}: ${esc([langName(a.lang),audLabel(a),a.title].filter(Boolean).join(' · '))}</option>`).join('')).join('');
+  sel.value=(o.audio&&o.audio.length)?'o:0':(n.audio&&n.audio.length)?'n:0':'';
+  cplPick();cplNote();$('cplseek').value=0;$('cplbtn').disabled=false;$('cplbtn').textContent='Play';
+ }catch(e){if(c.pseq===seq&&$('cplnote')){note.className='cpl-note bad';note.textContent=e.message;}}}
+function cplNote(){const d=CMP.info,o=CPL.o,n=CPL.n,w=[],note=$('cplnote'),du=d.durs||[];
+ if(o.fps&&n.fps&&Math.abs(o.fps-n.fps)>0.05)w.push('Frame rates differ ('+o.fps.toFixed(3)+' and '+n.fps.toFixed(3)+' fps). The two will drift apart on a longer play.');
+ if(du[0]&&du[1]&&Math.abs(du[0]-du[1])>2&&Math.abs(du[0]-du[1])>0.003*Math.max(du[0],du[1]))w.push('The lengths differ by '+hms(Math.abs(du[0]-du[1]))+', so these may be different versions (cuts or editions). Use the start offset to line up the scene.');
+ note.className='cpl-note '+(w.length?'warn':'muted');
+ note.textContent=w.length?w.join(' '):'Clips of '+cplFmt(o.length)+' from '+clock(o.t)+(Math.abs(n.t-o.t)>0.001?' ('+cmpNm()[1]+' from '+clock(n.t)+')':'')+'. One control plays both.';}
+function cplPick(){const a=$('cpla'),v=$('cplsrc').value;if(!a)return;const vo=$('cplvo'),was=!vo.paused;
+ if(!v){a.removeAttribute('src');a.load();return;}
+ const [s,k]=v.split(':'),t=CPL[s].audio[+k];a.volume=$('cplvol').value/100;
+ a.onloadedmetadata=()=>{a.currentTime=vo.currentTime;if(was)a.play().catch(()=>{});};a.src=t.file;}
+function cplVol(v){const a=$('cpla');if(a)a.volume=v/100;}
+function cplOff(d){const f=$('cploff');if(!f)return;f.value=String(Math.round((+f.value+d)*10)/10);clearTimeout(CPLD);CPLD=setTimeout(cplLoad,700);}
+function cplToggle(){const vo=$('cplvo'),vn=$('cplvn'),a=$('cpla');if(!vo||!CPL)return;
+ if(vo.paused){if(vo.ended||vo.currentTime>=vo.duration-0.05)cplSeekTo(0);vo.play();vn.play();if(a.getAttribute('src'))a.play().catch(()=>{});$('cplbtn').textContent='Pause';clearInterval(CPLT);CPLT=setInterval(cplTick,200);}
+ else cplPause();}
+function cplPause(){['cplvo','cplvn','cpla'].forEach(i=>{const e=$(i);if(e)e.pause();});const b=$('cplbtn');if(b)b.textContent='Play';clearInterval(CPLT);}
+function cplTick(){if(OV!='cmp'||!$('cplvo')||CMP.view!='play'){cplPause();return;}
+ const vo=$('cplvo'),vn=$('cplvn'),a=$('cpla'),t=vo.currentTime;
+ if(Math.abs(vn.currentTime-t)>0.15)vn.currentTime=t;if(a.getAttribute('src')&&Math.abs(a.currentTime-t)>0.2)a.currentTime=t;
+ if(vo.ended||t>=vo.duration-0.05)cplPause();cplTime();}
+function cplSeekTo(t){['cplvo','cplvn','cpla'].forEach(i=>{const e=$(i);if(e&&(i!='cpla'||e.getAttribute('src'))){try{e.currentTime=t;}catch(x){}}});cplTime();}
+function cplSeek(v){const vo=$('cplvo');if(vo)cplSeekTo(v/1000*(vo.duration||0));}
+function cplTime(){const vo=$('cplvo');if(!vo||!$('cpltime'))return;const d=vo.duration||0;$('cpltime').textContent=cplFmt(vo.currentTime)+' / '+cplFmt(d);if(d&&document.activeElement!==$('cplseek'))$('cplseek').value=Math.round(vo.currentTime/d*1000);}
 function cmpSpot(i){const d=CMP.info;CMP.i=(i+d.spots.length)%d.spots.length;CMP.t=d.spots[CMP.i];cmpLoad();}
 function cmpGoto(v){const p=String(v).trim().split(':').map(Number);if(!p.length||p.some(isNaN))return;const t=p.reduce((a,b)=>a*60+b,0);CMP.t=Math.max(0,Math.min(t,CMP.info.duration-0.05));cmpLoad();}
 function cmpNudge(k){CMP.t=Math.max(0,Math.min(CMP.t+k/(CMP.info.fps||24),CMP.info.duration-0.05));cmpLoad();}
@@ -418,7 +472,7 @@ function cmpSnap(){/*redline-fix50*/
 function cmpFade(){/*redline-fix51*/const hd=$('chandle');if(!hd)return;if(RM()){hd.style.opacity='1';return;}hd.style.transition='none';hd.style.opacity='0';void hd.offsetWidth;hd.style.transition='opacity .35s ease';hd.style.opacity='1';}
 async function cmpDel(){const c=CMP;await delOrig(c.id,c.info.in);await tick();if(OV=='cmp'&&CMP===c&&ST&&ST.history.some(j=>j.id==c.id&&j.original_deleted))ovClose();}
 document.addEventListener('keydown',e=>{if(OV!='cmp'||!CMP||!CMP.info||e.target.matches('input,textarea,select'))return;
- if(e.key==' '){e.preventDefault();cmpFlip();}else if(e.key=='ArrowRight'){e.preventDefault();cmpSpot(CMP.i+1);}else if(e.key=='ArrowLeft'){e.preventDefault();cmpSpot(CMP.i-1);}
+ if(e.key==' '){e.preventDefault();if(CMP.view=='play')cplToggle();else cmpFlip();}else if(e.key=='ArrowRight'){e.preventDefault();cmpSpot(CMP.i+1);}else if(e.key=='ArrowLeft'){e.preventDefault();cmpSpot(CMP.i-1);}
  else if(e.key=='z'||e.key=='Z'){cmpZoom((CMP.zoom+1)%3);}});
 
 /*redline-totals-js*/let TOTV=null;
@@ -437,7 +491,7 @@ function estUI(s){const e=s&&s.estimate,el=$('qest');if(!el)return;if(!e||!e.has
   t=`About <b>${hm(e.left)}</b> left, done around <b>${f.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}${today?'':' '+f.toLocaleDateString([], {weekday:'short'})}</b>`;}
  else t='Time left shows after a job of each kind has finished';
  if(e.frees>0)t+=` &middot; frees about <b>${big(e.frees)}</b>`;if(el.innerHTML!==t)el.innerHTML=t;}
-async function totReset(){if(!confirm('Reset all totals to zero? Files and the Finished list are not touched.'))return;try{await api('totals_reset',{});$('smsg').innerHTML='<span class="ok">Totals reset</span>';tick();}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
+async function totReset(){if(!await orgAsk('Reset all totals to zero? Files and the Finished list are not touched.'))return;try{await api('totals_reset',{});$('smsg').innerHTML='<span class="ok">Totals reset</span>';tick();}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 
 /*redline-access-js*/let AUTH=null;
 function authUI(state,user){const el=$('auth');if(!el)return;const k=state+'|'+(user||'')+'|'+(S.logout_url||'');if(k===AUTH)return;AUTH=k;
@@ -605,7 +659,8 @@ function finDetail(j){const c=FCMP[j.id],wrap=h=>`<tr class="lx"><td colspan="8"
  const cell=(P,v,f)=>P&&v?esc(f(v)):P?'none':'';
  const rows=props.map(([k,f])=>{const a=cell(O,vo,f),b=cell(N,vn,f);return `<tr><td class="muted">${k}</td><td>${a||'<span class="muted">?</span>'}</td><td${a&&b&&a!=b?' style="color:#f5b83d"':''}>${b||'<span class="muted">?</span>'}</td></tr>`;}).join('')
   +`<tr><td class="muted">File size</td><td>${O?gb(O.size):'<span class="muted">'+gb(j.insize)+'</span>'}</td><td>${N?gb(N.size):'<span class="muted">'+gb(j.outsize)+'</span>'}</td></tr>`
-  +`<tr><td class="muted">Duration</td><td>${O?hms(O.duration):'?'}</td><td>${N?hms(N.duration):'?'}</td></tr>`;
+  +`<tr><td class="muted">Duration</td><td>${O?hms(O.duration):'?'}</td><td>${N?hms(N.duration):'?'}</td></tr>`
+  +`<tr><td class="muted">Path</td><td style="max-width:420px;overflow-wrap:anywhere">${esc(d.orig_path||'')}${d.disc&&d.disc_title?' (title '+esc(d.disc_title)+')':''}</td><td style="max-width:420px;overflow-wrap:anywhere">${esc(d.new_path||'')}</td></tr>`;/*redline-fix67*/
  const flags=s=>[s.default?'default':'',s.forced?'forced':'',s.comment?'commentary':'',s.described?'audio description':''].filter(x=>x&&!(s.title||'').toLowerCase().includes(x)).join(', ');
  const line=(s,tag)=>'<li>'+esc([langName(s.lang),s.type=='audio'?audLabel(s):subLabel(s),s.title,flags(s),s.size?mbs(s.size):''].filter(Boolean).join(' · '))+(tag?' '+tag:'')+'</li>';
  const side=(P,type,kept,isNew)=>{const L=P?P.streams.filter(s=>s.type==type):[];
@@ -624,7 +679,7 @@ function histRow(j){
  else if(j.out_deleted)act='<span class="muted">New copy deleted</span>';
  else if(j.result=='ok'&&!j.verified)act=`<div class="failact"><button class="danger" data-id="${esc(j.id)}" data-out="${esc(j.out)}" onclick="delNew(this.dataset.id,this.dataset.out)">Delete new copy</button>${ST.delete_enabled?`<button class="danger" data-id="${esc(j.id)}" data-in="${esc(j.in)}" onclick="delOrigAccept(this.dataset.id,this.dataset.in)">Accept, delete original</button>`:''}</div>`;
  else if(ST.delete_enabled&&j.result=='ok'&&j.verified)act=`<button class="danger" data-id="${esc(j.id)}" data-in="${esc(j.in)}" onclick="delOrig(this.dataset.id,this.dataset.in)">Delete original</button>`;
- if(j.result=='ok'&&!j.disc&&!j.original_deleted&&!j.out_deleted)act=`<div class="failact"><button data-id="${esc(j.id)}" onclick="cmpOpen(this.dataset.id)">Compare</button>${act}</div>`;
+ if(j.result=='ok'&&(!j.disc||j.mode=='encode')&&!j.original_deleted&&!j.out_deleted)act=`<div class="failact"><button data-id="${esc(j.id)}" onclick="cmpOpen(this.dataset.id)">Compare</button>${act}</div>`;
  if(j.result=='cancelled')act=`<div class="failact">${j.error!='Re-queued'?`<button data-id="${esc(j.id)}" onclick="histRestore(this.dataset.id)">Restore to queue</button>`:''}<button class="danger" data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histDel(this.dataset.id)">Delete</button></div>`;
  if(j.result!='cancelled'){const ck=`<button data-id="${esc(j.id)}" title="Removes this row from the list. No files are touched." onclick="histClear(this.dataset.id,${j.result=='ok'&&!j.original_deleted&&!j.out_deleted?1:0})">Clear</button>`;act=act.startsWith('<div class="failact">')?act.slice(0,-6)+ck+'</div>':'<div class="failact">'+act+ck+'</div>';}
  return `<tr><td>${j.result=='ok'?`<button class="icon exp" title="${FOPEN.has(j.id)?'Hide':'Show'} the original and new side by side" data-id="${esc(j.id)}" onclick="finExp(this.dataset.id)">${FOPEN.has(j.id)?'&#9652;':'&#9662;'}</button>`:''}${esc(dname(j.in)||j.id)}${j.disc?`<div class="muted">${discKind(j.disc)} ${j.disc.kind=='bluray'?'playlist':'title'} ${j.disc.title}</div>`:''}<div class="muted">${esc(j.error||'')}</div></td><td><span class="badge ${res[0]}">${res[1]}</span></td><td>${chk}</td><td>${gb(j.insize)}</td><td>${gb(j.outsize)}</td><td>${j.result=='ok'?gb(j.insize-j.outsize):''}</td><td>${hms(j.elapsed)}</td><td>${act}</td></tr>`+(j.result=='ok'&&FOPEN.has(j.id)?finDetail(j):'');
@@ -648,23 +703,23 @@ function renderQueue(q){
 }
 async function ctl(a){try{await api(a,{});}catch(e){alert(e.message)}tick();}
 async function toggleRun(){try{await api(ST&&ST.run?'stop':'start',{});}catch(e){alert(e.message)}tick();}
-async function requeueJob(){if(!confirm('Cancel the current job and add it again at the end of the queue? The queue is stopped as well, so nothing starts until you press Start. The partial output is deleted, the original is kept, and the job starts over from 0%.'))return;ctl('cancel_requeue');}
-async function cancelJob(){if(!confirm('Cancel the current job? The partial output is deleted and the original is kept.'))return;ctl('cancel');}
-async function clearQueue(){const n=document.querySelectorAll('#queue .qrow').length;if(!n)return;if(!confirm('Remove all '+n+(n==1?' job':' jobs')+' waiting in the queue? The job that is encoding now is not touched. No files are deleted.'))return;try{await api('queue_clear',{});}catch(e){alert(e.message)}lastQueue='';tick();}/*redline-fix23*/
-async function rmJob(id){if(!confirm('Remove this job from the queue?'))return;try{await api('remove',{id});}catch(e){alert(e.message)}lastQueue='';tick();}
-async function clearCancelled(){if(confirm('Remove all cancelled jobs from the list and delete their saved job data? Files are not touched.')){await api('hist_clear_cancelled',{});tick();}}/*redline-fix1c*/
-async function clearHist(){if(confirm('Clear the finished list? Files are not touched.')){await api('clear',{});tick();}}
+async function requeueJob(){if(!await orgAsk('Cancel the current job and add it again at the end of the queue? The queue is stopped as well, so nothing starts until you press Start. The partial output is deleted, the original is kept, and the job starts over from 0%.'))return;ctl('cancel_requeue');}
+async function cancelJob(){if(!await orgAsk('Cancel the current job? The partial output is deleted and the original is kept.'))return;ctl('cancel');}
+async function clearQueue(){const n=document.querySelectorAll('#queue .qrow').length;if(!n)return;if(!await orgAsk('Remove all '+n+(n==1?' job':' jobs')+' waiting in the queue? The job that is encoding now is not touched. No files are deleted.'))return;try{await api('queue_clear',{});}catch(e){alert(e.message)}lastQueue='';tick();}/*redline-fix23*/
+async function rmJob(id){if(!await orgAsk('Remove this job from the queue?'))return;try{await api('remove',{id});}catch(e){alert(e.message)}lastQueue='';tick();}
+async function clearCancelled(){if(await orgAsk('Remove all cancelled jobs from the list and delete their saved job data? Files are not touched.')){await api('hist_clear_cancelled',{});tick();}}/*redline-fix1c*/
+async function clearHist(){if(await orgAsk('Clear the finished list? Files are not touched.')){await api('clear',{});tick();}}
 async function delNew(id,path){
- if(!confirm('The new copy failed the check. Delete the new copy and keep the original?'))return;
- if(!confirm("Are you sure you're sure? This permanently deletes the new copy:\n\n"+delName(path)))return;
+ if(!await orgAsk('The new copy failed the check. Delete the new copy and keep the original?'))return;
+ if(!await orgAsk("Are you sure you're sure? This permanently deletes the new copy:\n\n"+delName(path)))return;
  try{await api('delete_output',{id});}catch(e){alert(e.message)}if(LIB&&$('libBox').open)loadLib();tick();}
 async function delOrigAccept(id,path){
- if(!confirm('The new copy failed the check. Accept it anyway and delete the original'+(isDiscPath(path)?' disc and any other titles on it':'')+'?'))return;
- if(!confirm("Are you sure you're sure? The new copy did not pass the check. This permanently deletes the original:\n\n"+delName(path)))return;
+ if(!await orgAsk('The new copy failed the check. Accept it anyway and delete the original'+(isDiscPath(path)?' disc and any other titles on it':'')+'?'))return;
+ if(!await orgAsk("Are you sure you're sure? The new copy did not pass the check. This permanently deletes the original:\n\n"+delName(path)))return;
  try{await api('delete_original',{id,accept:true});}catch(e){alert(e.message)}if(LIB&&$('libBox').open)loadLib();tick();}
 async function delOrig(id,path){
- if(!confirm((isDiscPath(path)?'Delete the original DVD/BluRay? The new copy passed the check. Any other titles on this disc, such as extras, are deleted with it.':'Delete the original file?')/*redline-fix13*/))return;
- if(!confirm("Are you sure you're sure? This permanently deletes:\n\n"+delName(path)))return;
+ if(!await orgAsk((isDiscPath(path)?'Delete the original DVD/BluRay? The new copy passed the check. Any other titles on this disc, such as extras, are deleted with it.':'Delete the original file?')/*redline-fix13*/))return;
+ if(!await orgAsk("Are you sure you're sure? This permanently deletes:\n\n"+delName(path)))return;
  try{await api('delete_original',{id});}catch(e){alert(e.message)}if(LIB&&$('libBox').open)loadLib();tick();}
 
 // ---------- rules ----------
@@ -860,8 +915,8 @@ function commSync(el){/*redline-fix47*/
  P.streams.filter(s=>s.type=='subtitle'&&isComm(s)&&s.lang==a.lang).forEach(s=>{const c=document.querySelector('.strk[value="'+s.index+'"]');if(c)c.checked=on;});}
 function commLeft(){if(!P)return [];
  return P.streams.filter(s=>(s.type=='audio'||s.type=='subtitle')&&isComm(s)&&isPref(s.lang)).filter(s=>{const c=document.querySelector('.'+(s.type=='audio'?'atrk':'strk')+'[value="'+s.index+'"]');return c&&!c.checked;}).map(s=>'#'+s.index+' '+langName(s.lang)+' '+s.type+(s.title?': '+s.title:''));}
-async function addJob(){if(!ids('atrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;if(!ovwOk())return;
- const cl=commLeft();if(cl.length&&!confirm('This file has commentary tracks you are not keeping:\n'+cl.join('\n')+'\n\n'+(editing?'Save':'Add')+' it anyway?'))return;
+async function addJob(){if(!ids('atrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
+ const cl=commLeft();if(cl.length&&!await orgAsk('This file has commentary tracks you are not keeping:\n'+cl.join('\n')+'\n\n'+(editing?'Save':'Add')+' it anyway?'))return;
  try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
@@ -897,8 +952,8 @@ function bulkUI(){const B=BULK;if(!B||!B.files)return;const F=B.files,box=$('bul
 function bulkPick(i,on){const f=BULK.files[i];if(on)BULK.sel.add(f.id);else BULK.sel.delete(f.id);bulkUI();}
 function bulkAll(on){BULK.files.forEach(f=>{if(on&&!f.problem)BULK.sel.add(f.id);else BULK.sel.delete(f.id);});bulkUI();}
 async function bulkGo(){const B=BULK,sel=B.files.filter(f=>B.sel.has(f.id));if(!sel.length)return;const size=gb(sel.reduce((t,f)=>t+f.insize,0)),list=sel.slice(0,15).map(f=>fname(f.in)).join('\n')+(sel.length>15?'\n...and '+(sel.length-15)+' more':'');
- if(!confirm('Delete '+sel.length+' original file'+(sel.length==1?'':'s')+' ('+size+')?\n\n'+list))return;
- if(!confirm("Are you sure you're sure? This permanently deletes "+sel.length+' original file'+(sel.length==1?'':'s')+' ('+size+').'))return;
+ if(!await orgAsk('Delete '+sel.length+' original file'+(sel.length==1?'':'s')+' ('+size+')?\n\n'+list))return;
+ if(!await orgAsk("Are you sure you're sure? This permanently deletes "+sel.length+' original file'+(sel.length==1?'':'s')+' ('+size+').'))return;
  B.busy=true;bulkUI();let r;try{r=await api('delete_originals',{ids:sel.map(f=>f.id)});}catch(e){r={deleted:[],failed:[{id:'',error:e.message}]};}
  if(BULK!==B)return;const gone=new Set(r.deleted);B.files=B.files.filter(f=>!gone.has(f.id));gone.forEach(id=>B.sel.delete(id));B.busy=false;B.res=r;bulkUI();if(LIB&&$('libBox').open)loadLib();tick();}
 /*redline-level-js*/
@@ -1138,7 +1193,7 @@ async function dsubPrev(i){const b=$('dsubv');if(!b||!DQ||!P)return;b.innerHTML=
   b.innerHTML='<div class="dsubs">'+r.samples.map(s=>'<figure><img alt="Subtitle text" src="'+s.img+'"><figcaption>Track '+i+' at '+clock(s.t)+'</figcaption></figure>').join('')+'</div>';}
  catch(e){if(DTT===t)b.innerHTML='<span class="warn">'+esc(e.message)+'</span>';}}
 function discTitles(){const o={},on=new Set([...ids('datrk'),...ids('dstrk')]);document.querySelectorAll('.dtitle').forEach(e=>{const v=e.value.trim();if(on.has(+e.dataset.i)&&v!==e.dataset.orig)o[e.dataset.i]=v;});return o;}/*redline-fix5*/
-async function addDisc(){if(!DQ||!P)return;if(SET&&SET.on&&!editing)return addSet();if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;if(!ovwOk())return;
+async function addDisc(){if(!DQ||!P)return;if(SET&&SET.on&&!editing)return addSet();if(!ids('datrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
  try{await api('add_disc',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),ext_subs:xsJob(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+DQ.name+(DQ.kind=='bluray'?', playlist ':', title ')+DTT;const wasEdit=editing;editing=null;P=null;DQ=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
@@ -1176,10 +1231,10 @@ function renderLib(){if(!LIB)return;
  const fv=$('lf').value,DUPV=fv=='dups',q=$('lq').value.toLowerCase().split(/\s+/).filter(Boolean);
  const queued=new Set([...(ST?ST.queue:[]).map(j=>j.in),...(ST&&ST.current?[ST.current.in]:[])]);
  let rows=LROWS.filter(r=>/*redline-fix42*/!($('lhd').checked&&(r.dn||r.kind=='kept'))&&(fv=='all'||/*redline-fix36*/(fv=='dups'?r.dg!=null:fv=='done'?!!r.dn:fv=='worth'?(r.kind=='encode'||r.kind=='remux'||r.kind=='kept'):r.kind==fv))&&q.every(w=>r.f.path.toLowerCase().includes(w)));
- if(DUPV)rows.sort((a,b)=>a.dg-b.dg||(b.f.size||0)-(a.f.size||0));else{const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
+ if(DUPV&&!SHOWSK)rows=rows.filter(r=>!DSK.has(r.dg));if(DUPV)rows.sort((a,b)=>a.dg-b.dg||(b.f.size||0)-(a.f.size||0));else{const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
  const tot=LROWS.reduce((t,r)=>t+r.f.size,0),worth=LROWS.filter(r=>r.kind=='encode'||r.kind=='remux'||r.kind=='kept');
  $('libsum').textContent=`${LROWS.length} files, ${(tot/1e12).toFixed(2)} TB in ${LIB.root}. Worth doing: ${worth.length} files, about ${(worth.reduce((t,r)=>t+r.saves,0)/1e12).toFixed(2)} TB to save.`;
- if(DUPV)$('libsum').textContent=DUPS.length+' groups, '+LROWS.filter(r=>r.dg!=null).length+' files with the same title and about the same length. Nothing is deleted unless you press Delete on a file.';
+ if(DUPV)$('libsum').textContent=DUPS.length+' groups, '+(DSK.size?DSK.size+' skipped, ':'')+LROWS.filter(r=>r.dg!=null).length+' files with the same title and about the same length. Nothing is changed unless you confirm it.';$('orgUndoBtn').style.display=DUPV&&LIB.orglast?'':'none';if(DUPV&&DSK.size)$('libsum').insertAdjacentHTML('beforeend',' <label class="chk"><input type="checkbox" '+(SHOWSK?'checked':'')+' onchange="SHOWSK=this.checked;renderLib()"> Show skipped</label>');
  if(!rows.length){$('libtable').className='muted';$('libtable').innerHTML=LROWS.length?'No files match':'No files yet. Press Scan library.';return;}
  $('libtable').className='';const lsc=$('libtable').scrollTop;
  const shown=rows.slice(0,300);window.LSHOWN=shown;
@@ -1189,7 +1244,7 @@ function renderLib(){if(!LIB)return;
   const badge=DUPV?dupBadge(r):r.kind=='kept'?'<span class="badge warn">'+keptLabel(r)+'</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`+(r.dn?libDone(r):'');
   const act=DUPV&&!queued.has(f.path)?dupAct(r,i):queued.has(f.path)?'<span class="badge info">Queued</span>':r.kind=='kept'?`<div class="failact"><button onclick="cmpOpen(LSHOWN[${i}].k.id)">Compare</button>${ST&&ST.delete_enabled&&r.k.verified?`<button class="danger" onclick="libDel(${i})">Delete original</button>`:''}</div>`:r.kind=='error'?'':`<button onclick="openLib(${i})">Open</button>`;
   const op=LOPEN.has(f.path);
-  return `<tr><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div>${DUPV?`<div class="muted">Group ${r.dg+1} of ${DUPS.length}</div>`:''}</td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
+  return `<tr${DUPV&&DSK.has(r.dg)?' style="opacity:.5"':''}><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div>${DUPV?`<div class="muted">Group ${r.dg+1} of ${DUPS.length}${DSK.has(r.dg)?' (skipped)':''}</div>`:''}</td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
 function libExp(b,i){const r=LSHOWN[i],p=r.f.path,tr=b.closest('tr'),nx=tr.nextElementSibling;
  if(LOPEN.has(p)){LOPEN.delete(p);if(nx&&nx.classList.contains('lx'))nx.remove();b.innerHTML='&#9662;';b.title='Show details';}
  else{LOPEN.add(p);tr.insertAdjacentHTML('afterend',libDetail(r));b.innerHTML='&#9652;';b.title='Hide details';}}
@@ -1210,20 +1265,21 @@ function libDetail(r){const f=r.f,P=r.P;
  <div class="k">Recommendation</div><ul>${r.R.notes.map(n=>`<li class="${n[0]}">${esc(n[1])}</li>`).join('')}</ul></td></tr>`;}
 function libDel(i){const r=LSHOWN[i];delOrig(r.k.id,r.f.path);}
 /*redline-fix40*/
-let DUPS=[];
+let DUPS=[];let SKIPS=new Set(),DSK=new Set(),SHOWSK=true;/*redline-fix91*/
 const DNOISE=/\b(2160p|1080p|720p|576p|480p|4k|uhd|bluray|blu ray|bdrip|brrip|dvdrip|web dl|webdl|webrip|remux|hdr10|hdr|dv|dovi|x264|x265|h 264|h 265|hevc|avc|aac|ac3|eac3|dts|dts hd|truehd|atmos|10bit|proper|repack)\b/g;
 const DEDW='directors cut|director s cut|theatrical|extended|unrated|alternate ending|alternate cut|special edition|final cut|remastered|imax';
 const DEDWG=new RegExp('\\b('+DEDW+')\\b','g'),DEDWM=new RegExp('\\b('+DEDW+')\\b');
 const DEXTRA=/(^|\/)(extras|featurettes|trailers|behind the scenes|deleted scenes|interviews|scenes|shorts|other|samples?)\//i,DEXTRAN=/-(trailer|featurette|behindthescenes|deleted|interview|scene|short|other)$/i;
 const dupNorm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(DNOISE,' ').replace(DEDWG,' ').replace(/\s+/g,' ').trim();
+const dupPart=s=>{const m=s.toLowerCase().match(/\b(?:part|pt|dvd|disc|disk|cd)[ -]?(\d{1,2})\b/);return m?'|p'+(+m[1]):'';};
 function dupOne(n){const em=n.match(/\{edition-([^}]*)\}/i),raw=n.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').replace(/[._]+/g,' ');
  const ed=em?em[1].toLowerCase().replace(/[^a-z0-9]+/g,' ').trim():(raw.toLowerCase().replace(/[^a-z0-9]+/g,' ').match(DEDWM)||[''])[0];
  const m=raw.match(/^(.*?)\bs(\d{1,2}) ?e(\d{1,3})\b/i)||raw.match(/^(.*?)\b(\d{1,2})x(\d{2,3})\b/i);
- if(m){const t=dupNorm(m[1]);return t?'tv|'+t+'|'+(+m[2])+'x'+(+m[3]):null;}
+ if(m){const t=dupNorm(m[1]);return t?'tv|'+t+'|'+(+m[2])+'x'+(+m[3])+dupPart(raw.slice(m[0].length)):null;}
  const ys=[...raw.matchAll(/\b((?:19|20)\d\d)\b/g)];
  if(!ys.length)return null;
  const y=ys[ys.length-1],t=dupNorm(raw.slice(0,y.index));
- return t?'mv|'+t+'|'+y[1]+'|'+ed:null;}
+ return t?'mv|'+t+'|'+y[1]+'|'+ed+dupPart(raw.slice(y.index+4)):null;}
 const dupKey=p=>{const b=fname(p).replace(/\.[^.]*$/,'');return DEXTRA.test(p)||DEXTRAN.test(b)?null:dupOne(b);};
 async function markDups(){DUPS=[];LROWS.forEach(r=>{delete r.dg;});
  const tol=S&&S.dup_runtime_secs!=null?+S.dup_runtime_secs:120,by={};
@@ -1235,13 +1291,15 @@ async function markDups(){DUPS=[];LROWS.forEach(r=>{delete r.dg;});
  if(cl.length){let ids={};try{ids=(await api('dup_ids',{paths:cl.flat().map(r=>r.f.path)})).ids||{};}catch(e){}
   cl=cl.map(c=>{const seen=new Set();return c.filter(r=>{const id=ids[r.f.path];if(!id)return true;if(seen.has(id))return false;seen.add(id);return true;});}).filter(c=>c.length>1);}
  const kp=((LIB&&LIB.dupkeep)||[]).map(a=>new Set(a));cl=cl.filter(c=>!kp.some(k=>c.every(r=>k.has(r.f.path))));
+ const sk=c=>SKIPS.has(c.map(r=>r.f.path).sort().join('\n'));cl.sort((a,b)=>sk(a)-sk(b));DSK=new Set();cl.forEach((c,i)=>{if(sk(c))DSK.add(i);});
  cl.forEach((c,i)=>c.forEach(r=>{r.dg=i;}));DUPS=cl;
  const o=document.querySelector('#lf option[value=dups]');if(o)o.textContent='Duplicates ('+DUPS.length+(DUPS.length==1?' group)':' groups)');}
 const dupBadge=r=>'<span class="badge warn" title="Same title and about the same length as another file in this group">Duplicate</span>'+(r.dn?'<div class="muted">Made by Redline</div>':'')+(r.kind=='kept'?'<div class="muted">'+keptLabel(r)+'</div>':'');
 const dupAct=(r,i)=>`<button onclick="dupOpen(${r.dg})">Compare</button>`;
 let DUPG=null;
 const DEDS=['Theatrical','Director\'s Cut','Extended','Unrated','Alternate Ending','Special Edition','Remastered','IMAX','Final Cut'];
-function dupOpen(g){DUPG=g;ovOpen('dup');dupDraw();}
+function dupOpen(g){DUPG=g;ORG=null;ovOpen('dup');dupDraw();}
+async function dupSkip(){const g=DUPS[DUPG]||[];if(!g.length)return;const k=g.map(r=>r.f.path).sort().join('\n');if(SKIPS.has(k))SKIPS.delete(k);else SKIPS.add(k);ovClose();await markDups();renderLib();}
 function dupDraw(){const g=DUPS[DUPG]||[];if(!g.length){ovClose();return;}
  const can=ST&&ST.delete_enabled,n=g.length;
  const flags=s=>[s.default?'default':'',s.forced?'forced':'',s.comment?'commentary':'',s.described?'audio description':''].filter(x=>x&&!(s.title||'').toLowerCase().includes(x)).join(', ');
@@ -1258,20 +1316,241 @@ function dupDraw(){const g=DUPS[DUPG]||[];if(!g.length){ovClose();return;}
   <div class="k" style="margin-top:8px">Edition</div><div class="lvrow"><input type="text" list="dupEds" id="dped${i}" value="${esc(ed)}" placeholder="None" style="flex:1;min-width:0"><button onclick="dupEdit(${i})">Apply</button></div>
   <div style="margin-top:10px">${can?`<button class="danger" onclick="dupDel(${i})">Delete this file</button>`:'<span class="muted">Turn on Allow deleting in Settings to delete from here.</span>'}</div></div>`;};
  $('dupBody').innerHTML=`<datalist id="dupEds">${DEDS.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
-  <div class="lvrow" style="margin-bottom:12px"><button onclick="dupKeep()">${n>2?'Keep all':'Keep both'}</button><span class="muted">Hides this group from Duplicates. Nothing is renamed or deleted. Values that differ are shown in color. Giving the files different editions also ends the match, and Plex then shows them as editions.</span></div>
-  <div style="display:grid;grid-template-columns:repeat(${n},minmax(0,1fr));gap:18px">${g.map(col).join('')}</div>`;}
+  ${g.every(r=>/^mv\|/.test(dupKey(r.f.path)||''))?'':'<div class="lvrow" style="margin-bottom:12px">'+orgCmpRow(g)+'</div>'}
+  ${g.every(r=>/^mv\|/.test(dupKey(r.f.path)||''))?'':`<div class="lvrow" style="margin-bottom:12px"><button onclick="dupKeep()">${n>2?'Keep all':'Keep both'}</button><span class="muted">Hides this group from Duplicates. Nothing is renamed or deleted. Values that differ are shown in color. Giving the files different editions also ends the match.</span></div>`}
+  <div class="lvrow" style="margin-bottom:10px"><button title="Moves this group to the end of the list until you reload the page or scan again" onclick="dupSkip()">${DSK.has(DUPG)?'Do not skip this group':'Skip this group for now'}</button></div>
+  <div id="orgBox"></div>
+  ${g.every(r=>/^mv\|/.test(dupKey(r.f.path)||''))?'':`<div style="display:grid;grid-template-columns:repeat(${n},minmax(0,1fr));gap:18px">${g.map(col).join('')}</div>`}`;if(!ORG||ORG.sig!=orgSig(g))orgInit(g);orgDraw();}
 async function dupKeep(){const g=DUPS[DUPG]||[];try{await api('dup_keep',{paths:g.map(r=>r.f.path)});}catch(e){alert(e.message);return;}await loadLib();ovClose();}
 async function dupEdit(i){const r=(DUPS[DUPG]||[])[i];if(!r)return;const v=$('dped'+i).value.trim();
- if(!confirm((v?'Rename this file to add the edition "'+v+'"?':'Remove the edition from this file name?')+'\nIts subtitle and other side files with the same name are renamed too.\n\n'+fname(r.f.path)))return;
+ if(!await orgAsk((v?'Rename this file to add the edition "'+v+'"?':'Remove the edition from this file name?')+'\nIts subtitle and other side files with the same name are renamed too.\n\n'+fname(r.f.path)))return;
  let res;try{res=await api('lib_rename',{path:r.f.path,edition:v});}catch(e){alert(e.message);return;}
  await loadLib();const k=DUPS.findIndex(x=>x.some(y=>y.f.path==res.path));if(k<0){ovClose();return;}DUPG=k;dupDraw();}
 async function dupDel(i){const g=DUPS[DUPG]||[],r=g[i],o=g.find((x,j)=>j!=i);if(!r||!o)return;
- if(!confirm('Delete this file?\n\n'+delName(r.f.path)+'\n\nThe other copy stays: '+delName(o.f.path)))return;
- if(!confirm("Are you sure you're sure? This permanently deletes:\n\n"+delName(r.f.path)))return;
+ if(!await orgAsk('Delete this file?\n\n'+delName(r.f.path)+'\n\nThe other copy stays: '+delName(o.f.path)))return;
+ if(!await orgAsk("Are you sure you're sure? This permanently deletes:\n\n"+delName(r.f.path)))return;
  try{await api('lib_delete',{path:r.f.path,keep:o.f.path});}catch(e){alert(e.message);return;}
  const rest=g.filter((x,j)=>j!=i).map(x=>x.f.path);await loadLib();const k=DUPS.findIndex(x=>x.some(y=>rest.includes(y.f.path)));if(k<0){ovClose();return;}DUPG=k;dupDraw();}
-async function dupReset(){if(!confirm('Show every kept duplicate group in Duplicates again?'))return;try{await api('dup_keep_reset',{});}catch(e){alert(e.message);return;}LIB=null;}
+async function dupReset(){if(!await orgAsk('Show every kept duplicate group in Duplicates again?'))return;try{await api('dup_keep_reset',{});}catch(e){alert(e.message);return;}LIB=null;}
 /*redline-fix41*/
+/*redline-fix72*/let CMPBACK=false;
+const cmpNm=()=>CMP&&CMP.info&&CMP.info.dup?['File A','File B']:['Original','New'];
+const cmpSp=p=>String(p).split('/').slice(-2).join('/');
+const dupOpts=(g,sel)=>g.map((r,k)=>'<option value="'+k+'"'+(k==sel?' selected':'')+'>'+esc((k+1)+'. '+cmpSp(r.f.path))+'</option>').join('');
+async function dupCmp(){const g=DUPS[DUPG]||[];let i=0,j=1;if(g.length>2){i=+$('dcA').value;j=+$('dcB').value;}
+ if(!g[i]||!g[j]||i==j){alert('Pick two different files.');return;}
+ let r;try{r=await api('dup_cmp_open',{a:g[i].f.path,b:g[j].f.path});}catch(e){alert(e.message);return;}
+ cmpOpen(r.id);CMPBACK=true;}
+/*redline-fix75*/
+let ORG=null;
+const orgSig=g=>g.map(r=>r.f.path).join('\n');
+function orgTitle(g){const cand=g.map(r=>fname(r.f.path).replace(/\.[^.]*$/,'')),pref=cand.find(n=>/\(\d{4}\)/.test(n));
+ for(const n of pref?[pref,...cand]:cand){const raw=n.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').replace(/[._]+/g,' ');
+  const ys=[...raw.matchAll(/\b((?:19|20)\d\d)\b/g)];if(!ys.length)continue;const y=ys[ys.length-1];
+  const t=raw.slice(0,y.index).replace(/[\s(\[-]+$/,'').replace(/\s+/g,' ').trim();if(t)return t+' ('+y[1]+')';}
+ return '';}
+const orgVid=r=>r.P&&r.P.streams.find(s=>s.type=='video');
+const orgHdr=r=>{const v=orgVid(r);return !!(v&&(v.dv||v.transfer=='smpte2084'));};
+const orgCfg=()=>(LIB&&LIB.orgcfg)||{res:[],codecs:{},hdr:'',bitrate:0};/*redline-fix78*/
+const orgCodec=c=>orgCfg().codecs[(c||'').toLowerCase()]||(c||'').toUpperCase();
+function orgRes(r){const v=orgVid(r);if(!v)return '';const w=v.width||0,h=v.height||0,R=orgCfg().res;
+ for(const [n,mw,mh] of R)if((mw>0&&w>=mw)||(mh>0&&h>=mh)||(!mw&&!mh))return n;
+ return R.length?R[R.length-1][0]:'';}
+function orgLabels(g){let L=g.map(orgRes);const dup=a=>a.some((x,i)=>a.indexOf(x)!=i);
+ if(dup(L)&&orgCfg().hdr)L=g.map((r,i)=>L[i]+(orgHdr(r)?' '+orgCfg().hdr:''));
+ if(dup(L))L=g.map((r,i)=>{const v=orgVid(r);return L[i]+(v?' '+orgCodec(v.codec):'');});
+ return L;}
+const orgSep=()=>orgCfg().sep==null?' ':orgCfg().sep;/*redline-fix88*/
+const audRank=a=>{/*redline-fix93*/const p=a.profile||'',c=a.codec||'';let k={truehd:90,flac:70,eac3:50,dts:45,ac3:40,aac:30,opus:28,mp3:15}[c]||(c.startsWith('pcm')?72:20);if(c=='dts'&&/MA/.test(p))k=80;if(c=='dts'&&/HRA/.test(p))k=60;if(/Atmos|DTS:X/i.test(p))k+=5;return k;};
+const orgBest=r=>{let b=null;((r.P&&r.P.streams)||[]).filter(s=>s.type=='audio'&&!isComm(s)).forEach(s=>{if(!b||audRank(s)>audRank(b)||(audRank(s)==audRank(b)&&(s.channels||0)>(b.channels||0)))b=s;});return b;};
+function orgParts(r){const v=orgVid(r),o=[];if(!v)return o;const rs=orgRes(r);if(rs)o.push({k:'res',t:rs});if(v.codec)o.push({k:'codec',t:orgCodec(v.codec)});if(orgHdr(r)&&orgCfg().hdr)o.push({k:'hdr',t:orgCfg().hdr});if(orgCfg().audio){const ab=orgBest(r);if(ab)o.push({k:'audio',t:audLabel(ab)});}return o;}
+function orgTag(i){const g=DUPS[DUPG]||[];return g[i]?orgParts(g[i]).filter(p=>!ORG.off[i].includes(p.k)).map(p=>p.k=='audio'?p.t.replace(/ /g,orgSep()):p.t).join(orgSep()):'';}
+function orgEdOf(r){const n=fname(r.f.path),em=n.match(/\{edition-([^}]*)\}/i);if(em)return em[1].trim();
+ const raw=n.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').replace(/[._]+/g,' ').toLowerCase().replace(/[^a-z0-9]+/g,' '),m=raw.match(DEDWM);if(!m)return '';
+ const k=m[0].replace(/[^a-z]/g,'');return DEDS.find(x=>x.toLowerCase().replace(/[^a-z]/g,'')==k)||m[0].replace(/\b\w/g,c=>c.toUpperCase());}
+function orgChip(i,k){const o=ORG.off[i],j=o.indexOf(k);if(j<0)o.push(k);else o.splice(j,1);ORG.label[i]=orgTag(i);orgDirty();orgDraw();}
+function orgHints(g){const cfg=orgCfg(),M=g.map(r=>{const P=r.P,v=orgVid(r);if(!v)return null;
+  return {px:(v.width||0)*(v.height||0),hdr:v.dv?2:v.transfer=='smpte2084'?1:0,au:P.streams.filter(s=>s.type=='audio').length,su:P.streams.filter(s=>s.type=='subtitle').length,br:v.bitrate||0};});
+ return g.map((r,i)=>{const m=M[i],o=M.filter((x,j)=>j!=i&&x);if(!m||!o.length)return [];const h=[],mx=k=>Math.max(...o.map(x=>x[k]));
+  if(m.px>mx('px'))h.push('Higher resolution');
+  if(m.hdr>mx('hdr'))h.push(m.hdr==2?'Dolby Vision':'HDR');
+  if(m.au>mx('au'))h.push('More audio tracks');
+  if(m.su>mx('su'))h.push('More subtitle tracks');
+  if(cfg.bitrate>0&&m.br&&m.br>(1+cfg.bitrate/100)*mx('br'))h.push('Higher video bitrate');
+  return h;});}
+function orgInit(g){/*redline-fix81*/ORG={sig:orgSig(g),n:g.length,name:orgTitle(g),same:null,mode:null,which:null,keep:g.map(()=>false),label:g.map(()=>''),off:g.map(()=>[]),ed:g.map(r=>orgEdOf(r)),s3:false,where:g.map(()=>null),dest:g.map(()=>''),movie:g.map(()=>true),pick:null,plan:null,err:'',ident:null,verBusy:false,tm:null,nm:null,pn:0};orgSameLoad(g);}
+const orgNk=()=>ORG.keep.filter(Boolean).length;
+const orgRel=p=>p.startsWith(LIB.root+'/')?p.slice(LIB.root.length+1):p;
+const orgDirOf=r=>r.f.path.slice(0,r.f.path.lastIndexOf('/'));/*redline-fix82*/
+const orgCmpRow=g=>(g.length==2?'<button onclick="dupCmp()">Compare these two</button>':'<select id="dcA">'+dupOpts(g,0)+'</select><select id="dcB">'+dupOpts(g,1)+'</select><button onclick="dupCmp()">Compare</button>')+'<span class="muted">Opens Slider, Flip and Play for two of the files.</span>';/*redline-fix84*/
+function orgReq(stay){const g=DUPS[DUPG]||[];return {name:ORG.name.trim(),use_label:true,verify:ORG.ver,items:g.map((r,i)=>{const k=ORG.keep[i],mv=k&&!stay&&ORG.where[i]=='move';return {path:r.f.path,keep:k,label:ORG.label[i],edition:ORG.ed[i]||'',where:mv?'move':'stay',dest:mv?ORG.dest[i]:'',movie:ORG.movie[i]};})};}
+function orgS2ok(){if(ORG.n==2)return ORG.mode=='both'||(ORG.mode=='one'&&ORG.which!=null);return orgNk()>0;}
+const orgS4ok=()=>ORG.keep.every((k,i)=>!k||ORG.where[i]=='stay'||(ORG.where[i]=='move'&&ORG.dest[i].trim()!=''));
+const orgReady=()=>!!(ORG.same&&orgS2ok()&&ORG.s3&&orgS4ok());
+function orgDirty(){ORG.plan=null;ORG.err='';ORG.pn++;clearTimeout(ORG.tm);const s5=$('orgS5');if(s5)s5.style.display=orgReady()?'':'none';orgPrevDraw();if(orgReady())ORG.tm=setTimeout(orgPreview,400);}
+function orgKeepChanged(){const g=DUPS[DUPG]||[],K=[];ORG.keep.forEach((k,i)=>{if(k)K.push(i);});
+ K.forEach(i=>{ORG.label[i]=orgTag(i);});const pf=LIB.orgpref||[];K.forEach((i,j)=>{if(ORG.where[i]==null&&pf.length){const q=pf[Math.min(j,pf.length-1)];ORG.where[i]=q.where;ORG.dest[i]=q.dest||'';ORG.movie[i]=q.movie!==false;ORG.pf=true;}});ORG.s3=false;orgDirty();orgDraw();}
+function orgSamePick(v){/*redline-fix83*/ORG.same=v;if(ORG.n==2&&v=='same'&&ORG.mode!='one'){ORG.mode='one';ORG.auto=true;ORG.which=null;ORG.keep=ORG.keep.map(()=>false);}else if(ORG.n==2&&v=='diff'&&ORG.auto){ORG.mode=null;ORG.auto=false;ORG.which=null;ORG.keep=ORG.keep.map(()=>false);}orgKeepChanged();}
+function orgMode(m){ORG.mode=m;ORG.auto=false;ORG.which=null;ORG.keep=ORG.keep.map(()=>m=='both');orgKeepChanged();}
+function orgWhich(i){ORG.mode='one';ORG.which=i;ORG.keep=ORG.keep.map((x,j)=>j==i);orgKeepChanged();}
+function orgTick(i,v){ORG.keep[i]=v;orgKeepChanged();}
+function orgWhere(i,w){ORG.where[i]=w;ORG.pick=null;orgDirty();orgDraw();}
+const orgPrevMove=i=>ORG.keep.findIndex((k,x)=>k&&x<i&&ORG.where[x]=='move'&&ORG.dest[x].trim()!='');
+function orgSameAs(i){const j=orgPrevMove(i);if(j<0)return;ORG.dest[i]=ORG.dest[j];ORG.movie[i]=ORG.movie[j];orgDirty();orgDraw();}
+function orgGoPath(i){/*redline-fix89*/const r=(DUPS[DUPG]||[])[i];if(!r)return '';let d;
+ if(ORG.where[i]=='move'){d=(ORG.dest[i]||'').replace(/^\/+|\/+$/g,'');if(!d)return '';const nm=ORG.name.trim();if(ORG.movie[i]&&nm&&d.split('/').pop()!=nm)d+='/'+nm;d=LIB.root+'/'+d;}
+ else d=orgDirOf(r);
+ return d+(ORG.fn&&ORG.fn[i]?'/'+ORG.fn[i]:'');}
+function orgGoText(i){return ORG.where[i]=='move'&&!(ORG.dest[i]||'').trim()?'Type a folder, or press Choose.':'Goes to '+orgGoPath(i);}
+function orgGoes(i){const e=$('orgGo'+i);if(e)e.textContent=orgGoText(i);}
+function orgS3(){const K=ORG.keep.map((k,i)=>k?i:-1).filter(i=>i>=0);let e='';
+ if(!ORG.name.trim())e='Type the movie name.';
+ else if(K.length>1){const t=K.map(i=>(ORG.label[i]||'').trim().toLowerCase()+'|'+(ORG.ed[i]||'').trim().toLowerCase());if(t.some((x,j)=>t.indexOf(x)!=j))e='Each kept file needs different version text or a different edition, so the names differ.';}
+ if(e){const b=$('orgE3');if(b)b.textContent=e;return;}
+ ORG.s3=true;orgDirty();orgDraw();}
+function orgNmSoon(){clearTimeout(ORG.nm);ORG.nm=setTimeout(orgNames,350);}
+async function orgNames(){const b=$('orgNm');if(!b||!ORG)return;const sig=ORG.sig,g=DUPS[DUPG]||[];
+ if(!ORG.name.trim()){b.innerHTML='';return;}
+ let lines=[],bad='',fns={};
+ try{const r=await api('org_plan',orgReq(true));
+  g.forEach((x,i)=>{if(!ORG.keep[i])return;const m=r.moves.find(y=>y.from==orgRel(x.f.path));{const nn=m?m.to.split('/').pop():fname(x.f.path);fns[i]=nn;lines.push('File '+(i+1)+': '+nn);}});}
+ catch(e){if(/nothing to do/i.test(e.message))g.forEach((x,i)=>{if(ORG.keep[i]){fns[i]=fname(x.f.path);lines.push('File '+(i+1)+': '+fname(x.f.path)+' (name stays)');}});else bad=e.message;}
+ const c=ORG&&ORG.sig==sig?$('orgNm'):null;if(!c)return;ORG.fn=fns;g.forEach((x,i)=>orgGoes(i));
+ c.innerHTML=bad?'<div class="bad">'+esc(bad)+'</div>':lines.length?'<div class="k">The name'+(lines.length>1?'s':'')+' will be</div>'+lines.map(x=>'<div style="word-break:break-all">'+esc(x)+'</div>').join(''):'';}
+async function orgSameLoad(g){const sig=ORG.sig;try{const r=await api('org_same',{paths:g.map(x=>x.f.path)});if(ORG&&ORG.sig==sig){ORG.ident=r.results;orgIdDraw();}}catch(e){if(ORG&&ORG.sig==sig){ORG.ident=[];orgIdDraw();}}}
+async function orgVerify(){const sig=ORG.sig,paths=(DUPS[DUPG]||[]).map(x=>x.f.path);ORG.verBusy=true;orgIdDraw();
+ try{for(let k=0;k<5000&&ORG&&ORG.sig==sig;k++){const r=await api('org_same',{paths,full:true});ORG.ident=r.results;orgIdDraw();if(!r.results.some(x=>x.full&&x.full.state=='running'))break;await new Promise(s=>setTimeout(s,1000));}}catch(e){}
+ if(ORG&&ORG.sig==sig){ORG.verBusy=false;orgIdDraw();}}
+function orgIdOne(x){if(x.link)return {t:'The same file under two names (a hard link). Deleting one frees no space.',c:'info'};
+ if(!x.size)return {t:'Different sizes, so the data is different.',c:'muted'};
+ if(!x.sample)return {t:'Same size, but the data is different.',c:'muted'};
+ const f=x.full;if(!f)return {t:'Same size and the sampled parts match. Very likely the same data.',c:'ok',v:1};
+ if(f.state=='same')return {t:'Identical. Every byte matches.',c:'ok'};
+ if(f.state=='different')return {t:'The data differs, although the size and the sampled parts matched.',c:'bad'};
+ if(f.state=='error')return {t:'Could not finish the full check.',c:'warn'};
+ return {t:'Checking every byte... '+Math.round(100*f.done/Math.max(1,f.total))+'%',c:'info'};}
+function orgIdDraw(){const b=$('orgVer');if(!b||!ORG)return;const R=ORG.ident;
+ if(!R){b.innerHTML='<span class="muted">Checking the files...</span>';return;}
+ if(!R.length){b.innerHTML='<span class="muted">These files could not be compared here.</span>';return;}
+ const O=R.map(orgIdOne);
+ b.innerHTML=O.map((o,i)=>'<div style="margin:3px 0">'+(O.length>1?'<span class="muted">File '+(i+2)+' against file 1: </span>':'')+'<span class="badge '+o.c+'">'+esc(o.t)+'</span></div>').join('')
+  +(O.some(o=>o.v)&&!ORG.verBusy?'<div style="margin-top:6px"><button onclick="orgVerify()">Verify every byte</button> <span class="muted">Reads both files completely. A large file takes a few minutes.</span></div>':'');}
+function orgFacts(g){return g.map(r=>{const P=r.P,v=P&&P.streams.find(s=>s.type=='video');
+ return [gb(r.f.size),v?v.width+'x'+v.height:'?',v?codecLabel(v.codec)+(v.profile?' '+v.profile:''):'?',v?(v.dv?'Dolby Vision':v.transfer=='smpte2084'?'HDR10':'SDR'):'?',v&&v.bitrate?(v.bitrate/1e6).toFixed(1)+' Mb/s':'?',P?P.streams.filter(s=>s.type=='audio').length:'?',P?P.streams.filter(s=>s.type=='subtitle').length:'?',P?hms(P.duration):'?'];});}
+function orgTrk(r){/*redline-fix89*/const P=r.P;if(!P)return '';
+ const flags=s=>[s.default?'default':'',s.forced?'forced':'',s.comment?'commentary':'',s.described?'audio description':''].filter(x=>x&&!(s.title||'').toLowerCase().includes(x)).join(', ');
+ const ln=s=>'<div>'+esc([langName(s.lang),s.type=='audio'?audLabel(s):subLabel(s),s.title,flags(s),s.size?mbs(s.size):''].filter(Boolean).join(' · '))+'</div>';
+ const lst=L=>L.length?L.map(ln).join(''):'<div>None</div>';
+ return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 18px"><div><div class="muted">Audio</div>'+lst(P.streams.filter(s=>s.type=='audio'))+'</div><div><div class="muted">Subtitles</div>'+lst(P.streams.filter(s=>s.type=='subtitle'))+'</div></div>';}
+function orgDraw(){const b=$('orgBox');if(!b)return;const g=DUPS[DUPG]||[];
+ if(!g.every(r=>/^mv\|/.test(dupKey(r.f.path)||''))){b.innerHTML='';return;}
+ const can=ST&&ST.delete_enabled,n=g.length,nk=orgNk(),H=orgHints(g),box='border-top:1px solid rgba(128,128,128,.25);margin-top:12px;padding-top:10px';
+ const hd=(k,t)=>'<div style="font-size:14px"><b>'+k+'. '+t+'</b></div>';
+ const bd=i=>H[i].map(h=>'<span class="badge info">'+esc(h)+'</span>').join(' ');
+ const F=orgFacts(g),cols=['Size','Resolution','Video','HDR','Video bitrate','Audio tracks','Subtitle tracks','Length'],df=j=>new Set(F.map(f=>String(f[j]))).size>1;
+ let h=`<style>#orgBox button.on{background:#f5b83d;color:#1d1503;font-weight:600}</style><div style="border:1px solid var(--line,#2a3440);border-radius:8px;padding:12px;margin-bottom:14px"><div class="k">Organize</div>
+  <div class="muted" style="margin-bottom:8px">Answer each step. The next step appears when you do. Nothing changes until you press Apply and confirm.</div>
+  ${hd(1,'Are these the same file, or different versions?')}
+  <div style="overflow-x:auto"><table style="margin-top:8px"><tr><td></td>${cols.map(c=>'<td class="muted" style="white-space:nowrap">'+c+'</td>').join('')}</tr>${g.map((r,i)=>'<tr><td style="word-break:break-all;min-width:240px"><b>File '+(i+1)+'</b> '+esc(fname(r.f.path))+'<div class="muted">'+esc(orgDirOf(r))+'</div>'+(r.dn?'<div class="muted">Made by Redline</div>':'')+(r.P?'':'<div class="bad">'+esc(r.f.error||'Could not read this file')+'</div>')+'</td>'+F[i].map((v,j)=>'<td style="white-space:nowrap'+(df(j)?';color:#f5b83d':'')+'">'+esc(String(v))+'</td>').join('')+'</tr><tr><td colspan="9" style="padding-top:0;padding-bottom:12px">'+orgTrk(r)+'</td></tr>').join('')}</table></div>
+  <div id="orgVer" style="margin-top:8px"></div>
+  <div class="lvrow" style="margin-top:8px;flex-wrap:wrap">${orgCmpRow(g)}</div>
+  <div class="lvrow" style="margin-top:8px;flex-wrap:wrap"><button class="${ORG.same=='same'?'on':''}" onclick="orgSamePick('same')">Same file, keep one</button><button class="${ORG.same=='diff'?'on':''}" onclick="orgSamePick('diff')">Different, I decide</button></div>`;
+ if(ORG.same){
+  h+=`<div style="${box}">${hd(2,'Which do you keep?')}`;
+  if(n==2){
+   h+=/*redline-fix87*/ORG.same=='diff'?`<div class="lvrow" style="margin-top:8px"><button class="${ORG.mode=='both'?'on':''}" onclick="orgMode('both')">Keep both</button></div>`:'';
+   h+=g.map((r,i)=>`<div class="lvrow" style="margin:6px 0;flex-wrap:wrap"><button class="${ORG.mode=='one'&&ORG.which==i?'on':''}" onclick="orgWhich(${i})">Keep file ${i+1}</button><span style="word-break:break-all">${esc(cmpSp(r.f.path))}</span>${bd(i)}</div>`).join('');
+  }else{
+   h+=`<div class="muted" style="margin-top:6px">Tick every file you keep.</div>`+g.map((r,i)=>`<div class="lvrow" style="margin:4px 0;flex-wrap:wrap;align-items:center"><label class="chk" style="min-width:0"><input type="checkbox" ${ORG.keep[i]?'checked':''} onchange="orgTick(${i},this.checked)"> <b>File ${i+1}</b> <span style="word-break:break-all">${esc(cmpSp(r.f.path))}</span></label>${bd(i)}</div>`).join('');
+  }
+  h+=`<div class="muted" style="margin-top:4px">The badges point out what a file has more of. They do not choose for you.</div>`;
+  if(orgS2ok()&&nk<n)h+=`<div class="muted" style="margin-top:6px">${can?'Files you do not keep are deleted for good, with their subtitle files.':'Files you do not keep stay where they are. Turn on Allow deleting in Settings to delete them here.'}</div>`;
+  h+='</div>';
+ }
+ if(ORG.same&&orgS2ok()){
+  h+=`<div style="${box}">${hd(3,nk>1?'Name the files':'Name the file')}
+   <div class="lvrow" style="margin-top:8px;flex-wrap:wrap"><span class="muted">Movie name</span><input type="text" value="${esc(ORG.name)}" placeholder="Title (Year)" style="flex:1;min-width:200px" oninput="ORG.name=this.value;orgDirty();orgNmSoon()"></div>`;
+  g.forEach((r,i)=>{if(!ORG.keep[i])return;const P=orgParts(r);h+=`<div style="margin-top:10px"><b>File ${i+1}</b> <span class="muted" style="word-break:break-all">${esc(fname(r.f.path))}</span><div class="lvrow" style="margin-top:4px;flex-wrap:wrap"><span class="muted">Version text</span>${P.map(p=>`<button class="${ORG.off[i].includes(p.k)?'':'on'}" onclick="orgChip(${i},'${p.k}')">${esc(p.t)}</button>`).join('')}<input type="text" value="${esc(ORG.label[i])}" placeholder="Optional" style="width:190px" oninput="ORG.label[${i}]=this.value;orgDirty();orgNmSoon()"></div><div class="lvrow" style="margin-top:4px;flex-wrap:wrap"><span class="muted">Edition</span><input type="text" list="orgEdL" value="${esc(ORG.ed[i])}" placeholder="None" style="width:190px" oninput="ORG.ed[${i}]=this.value;orgDirty();orgNmSoon()"></div></div>`;});
+  h+=`<datalist id="orgEdL">${DEDS.map(x=>'<option value="'+esc(x)+'">').join('')}</datalist>`;
+  h+=`<div class="muted" style="margin-top:6px">Version text and Edition go into the file name the way your naming template says (Settings, Naming and organizing). Click a part to leave it out, or type your own. Keeping more than one file needs different version text or a different edition on each.</div><div id="orgNm" style="margin-top:8px"></div><div id="orgE3" class="bad"></div>${ORG.s3?'':'<div style="margin-top:8px"><button class="primary" onclick="orgS3()">Continue</button></div>'}</div>`;
+ }
+ if(ORG.same&&orgS2ok()&&ORG.s3){
+  h+=`<div style="${box}">${hd(4,nk>1?'Where does each file go?':'Where does the file go?')}${ORG.pf?'<div class="muted">Filled in from your last organize in this library. Change anything that does not fit this movie.</div>':''}`;
+  g.forEach((r,i)=>{if(!ORG.keep[i])return;const mv=ORG.where[i]=='move';
+   h+=`<div style="margin-top:12px;padding:10px 12px;border:1px solid rgba(128,128,128,.4);border-radius:8px;background:rgba(128,128,128,.07)"><div style="word-break:break-all"><b>File ${i+1}</b> <span class="muted">${esc(cmpSp(r.f.path))}</span></div><div class="muted" style="word-break:break-all">${esc(orgDirOf(r))}</div>
+    <div class="lvrow" style="margin-top:6px;flex-wrap:wrap"><button class="${ORG.where[i]=='stay'?'on':''}" onclick="orgWhere(${i},'stay')">Leave it in its folder</button><button class="${mv?'on':''}" onclick="orgWhere(${i},'move')">Move it to another folder</button></div>`;
+   if(mv)h+=`<div class="lvrow" style="margin-top:6px;flex-wrap:wrap"><span class="muted">Folder ${esc(LIB.root)}/</span><input type="text" value="${esc(ORG.dest[i])}" placeholder="Folder inside the library" style="flex:1;min-width:200px" oninput="ORG.dest[${i}]=this.value;orgDirty();orgGoes(${i})"><button onclick="orgPickOpen(${i})">Choose</button>${orgPrevMove(i)>=0?`<button onclick="orgSameAs(${i})">Same folder as file ${orgPrevMove(i)+1}</button>`:''}</div>
+    <label class="chk" style="display:block;margin-top:6px"><input type="checkbox" ${ORG.movie[i]?'checked':''} onchange="ORG.movie[${i}]=this.checked;orgDirty();orgDraw()"> Put it inside a folder named after the movie</label>`;
+   if(ORG.where[i])h+=`<div id="orgGo${i}" style="word-break:break-all;margin-top:8px">${esc(orgGoText(i))}</div>`;
+   if(mv&&ORG.pick&&ORG.pick.i==i)h+='<div id="orgPick"></div>';
+   h+='</div>';});
+  h+='</div>';
+ }
+ if(ORG.same&&orgS2ok()&&ORG.s3)h+=`<div id="orgS5" style="${box}${orgReady()?'':';display:none'}">${hd(5,'Apply')}<div id="orgPrev"></div></div>`;
+ h+='</div>';
+ b.innerHTML=h;orgIdDraw();orgPrevDraw();orgPickDraw();if(ORG.same&&orgS2ok())orgNames();}
+function orgPrevDraw(){/*redline-fix89*/const b=$('orgPrev');if(!b||!ORG)return;if(ORG.err){b.innerHTML='<div class="bad">'+esc(ORG.err)+'</div>';return;}
+ const p=ORG.plan;if(!p){b.innerHTML=orgReady()?'<div class="muted">Checking the changes...</div>':'';return;}
+ const L=a=>a.map(x=>'<li style="word-break:break-all">'+esc(x)+'</li>').join('');
+ b.innerHTML=`${p.moves.length?`<div>${p.moves.length} file${p.moves.length==1?'':'s'} renamed or moved, including subtitle and other files with the same name.</div>`:'<div class="muted">No file needs renaming or moving.</div>'}
+  ${p.cross?`<div class="muted" style="margin-top:8px">${p.cross} file${p.cross==1?'':'s'} (${gb(p.cross_bytes)}) go to a different disk. They are copied, the size is checked, and then the original is removed. This can take several minutes. Progress shows at the bottom of the page and comes back if you reload.</div>${p.verify?`<label style="display:block;margin-top:6px"><input type="checkbox" ${(ORG.ver===undefined?p.verify:ORG.ver)?'checked':''} onchange="ORG.ver=this.checked"> Verify the copies with a checksum (slower, reads each copy back)</label>`:''}`:''}
+  ${p.delete.length?`<div class="k" style="margin-top:8px">Deleted for good (${p.delete.length}). A delete cannot be undone.</div><ul>${L(p.delete)}</ul>`:''}
+  ${p.empty.length?`<div class="k" style="margin-top:8px">Left empty afterwards. Redline does not remove folders.</div><ul>${L(p.empty)}</ul>`:''}
+  <div style="margin-top:8px"><button class="primary" onclick="orgApply()">Apply</button></div>`;}
+async function orgPickLoad(p){const i=ORG.pick&&ORG.pick.i;if(i==null)return;try{const r=await api('org_dirs',{path:p});if(ORG.pick&&ORG.pick.i==i)ORG.pick={i,path:r.path,dirs:r.dirs,more:r.more,err:''};}catch(e){if(ORG.pick&&ORG.pick.i==i)ORG.pick={i,path:p,dirs:[],err:e.message};}orgPickDraw();}
+function orgPickOpen(i){if(ORG.pick&&ORG.pick.i==i){ORG.pick=null;orgDraw();return;}const p0=(ORG.dest[i]||'').replace(/^\/+|\/+$/g,'');ORG.pick={i,path:p0,dirs:[],err:''};orgDraw();orgPickLoad(p0);}
+function orgPickGo(i){const k=ORG.pick;orgPickLoad(i<0?k.path.split('/').slice(0,-1).join('/'):(k.path?k.path+'/':'')+k.dirs[i]);}
+function orgPickUse(){ORG.dest[ORG.pick.i]=ORG.pick.path;ORG.pick=null;orgDirty();orgDraw();}
+function orgPickTo(n){const k=ORG.pick;orgPickLoad(k.path.split('/').slice(0,n).join('/'));}
+function orgPickKey(e,i){if(e.key=='Enter'||e.key==' '){e.preventDefault();orgPickGo(i);}}
+function orgPickDraw(){const b=$('orgPick');if(!b||!ORG)return;const k=ORG.pick;if(!k){b.innerHTML='';return;}
+ const seg=k.path?k.path.split('/'):[];
+ const crumbs=['<a href="#" onclick="orgPickTo(0);return false">'+esc(LIB.root)+'</a>'].concat(seg.map((s,j)=>j==seg.length-1?'<b>'+esc(s)+'</b>':'<a href="#" onclick="orgPickTo('+(j+1)+');return false">'+esc(s)+'</a>')).join(' <span class="muted">/</span> ');
+ const row=(i,label,more)=>'<div class="orgrow" role="button" tabindex="0" onclick="orgPickGo('+i+')" onkeydown="orgPickKey(event,'+i+')"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+label+'</span>'+(more?'<span class="muted">&#9656;</span>':'')+'</div>';
+ b.innerHTML=`<style>.orgrow{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 12px;border-bottom:1px solid rgba(128,128,128,.2);cursor:pointer}.orgrow:hover,.orgrow:focus{background:rgba(128,128,128,.16);outline:none}#orgPick a{color:#5ccfe6;text-decoration:none}#orgPick a:hover{text-decoration:underline}</style>
+  <div style="border:1px solid var(--line,#2a3440);border-radius:8px;padding:10px;margin-top:8px"><div style="word-break:break-all;margin-bottom:8px">${crumbs}</div>
+  ${k.err?'<div class="bad" style="margin-bottom:6px">'+esc(k.err)+'</div>':''}
+  <div style="height:252px;overflow-y:auto;border:1px solid rgba(128,128,128,.25);border-radius:8px">${k.path?row(-1,'&#8593; Up',false):''}${k.dirs.map((d,i)=>row(i,esc(d),true)).join('')}${k.dirs.length?'':'<div class="muted" style="padding:10px 12px">No folders in here</div>'}</div>
+  <div class="lvrow" style="margin-top:8px">${k.path?'<button onclick="orgPickUse()">Use this folder</button>':'<span class="muted">Open a folder, then press Use this folder.</span>'}<button onclick="ORG.pick=null;orgDraw()">Cancel</button><span class="muted" style="margin-left:auto">${k.more?'First 500 folders':k.dirs.length+' folder'+(k.dirs.length==1?'':'s')}</span></div></div>`;}
+async function orgPreview(){if(!ORG||!orgReady())return;const n=++ORG.pn;let p=null,e='';try{p=await api('org_plan',orgReq());}catch(x){e=x.message;}if(!ORG||n!=ORG.pn)return;ORG.plan=p;ORG.err=e;orgPrevDraw();}
+async function orgApply(){/*redline-fix85*/const p=ORG&&ORG.plan;if(!p)return;const kn=orgNk();
+ if(!await orgAsk('Apply these changes?\n\n'+p.moves.length+' file'+(p.moves.length==1?'':'s')+' renamed or moved. Folders used:\n'+p.dirs.map(d=>d.path).join('\n')+(p.delete.length?'\n\n'+p.delete.length+' file'+(p.delete.length==1?'':'s')+' deleted for good. A delete cannot be undone.':'')+'\n\nRenames and moves can be undone afterwards with Undo last organize.','Apply'))return;
+ let res;try{res=await orgRun('org_apply',orgReq(),'apply',()=>{if(OV=='dup')ovClose();});}catch(e){if(OV!='dup'){orgNote('<div'+(/^Cancelled/.test(e.message)?'':' class="bad"')+'>'+esc(e.message)+'</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');return;}if(/^Cancelled/.test(e.message)){ORG.err='';ORG.plan=null;orgPrevDraw();orgNote('<div>'+esc(e.message)+'</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');return;}ORG.err=e.message;ORG.plan=null;orgPrevDraw();return;}
+ if(OV=='dup')ovClose();
+ const nd=res.moves.length,dl=res.deleted.length,em=res.empty||[];
+ orgNote('<div class="k">Organize done</div><div style="margin:4px 0;word-break:break-all">'+nd+' file'+(nd==1?'':'s')+' renamed or moved'+(dl?', '+dl+' deleted':'')+'. Folder: '+esc((res.dirs||[{path:res.dest}]).map(d=>d.path).join(', '))+'</div>'+(res.errors.length?'<div class="bad" style="margin:4px 0">'+res.errors.length+' file'+(res.errors.length==1?'':'s')+' could not be deleted: '+esc(res.errors.slice(0,3).join(', '))+'</div>':'')+(em.length?'<div class="muted" style="margin:4px 0;word-break:break-all">Folders now empty, Redline did not remove them: '+esc(em.slice(0,5).join(', '))+(em.length>5?' and '+(em.length-5)+' more':'')+'</div>':'')+'<div class="muted">Undo last organize is next to Scan library.</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');$('libsum').textContent='Refreshing the list ...';await loadLib();}
+function orgBar(j){/*redline-fix92*/let el=$('orgProg');if(!el){el=document.createElement('div');el.id='orgProg';el.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9999;pointer-events:none;font-size:12px;color:#9aa4b2;padding:8px 12px 5px;background:linear-gradient(transparent,rgba(10,14,20,.9) 60%)';el.innerHTML='<div style="display:flex;gap:10px;align-items:center"><div id="orgProgT" style="flex:1;word-break:break-all"></div><button id="orgProgC" style="pointer-events:auto;display:none;padding:1px 10px;font-size:12px" onclick="orgCancel()">Cancel</button></div><div style="height:3px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:3px"><div id="orgProgB" style="height:3px;border-radius:2px;background:rgba(120,170,255,.75);width:0;transition:width .8s linear"></div></div>';document.body.appendChild(el);}
+ const pc=j.total?Math.min(100,Math.round(j.bytes*100/j.total)):0,kd=j.kind=='undo'?'Undo, ':j.kind=='rollback'?'Roll back, ':'';
+ $('orgProgT').textContent=ORGCANC?'Cancelling, this can take a moment ...':kd+(j.total?(j.phase=='verify'?'verifying the copy':'copying to another disk')+' '+pc+'%':'working ...')+(j.file?'. '+j.file:'');$('orgProgC').style.display=j.total&&!ORGCANC?'':'none';$('orgProgB').style.width=pc+'%';}
+async function orgRun(url,body,kind,onjob){/*redline-fix94*/orgBar({kind:kind,bytes:0,total:0,file:''});try{let r=await api(url,body);if(r&&r.job){if(onjob)onjob();r=await orgJobWait();}return r;}finally{orgBarOff();}}
+function orgBarOff(){ORGCANC=false;const e=$('orgProg');if(e)e.remove();}
+async function orgJobWait(){/*redline-fix92*/let bad=0;try{for(;;){let j=null;try{j=await api('org_job',{});}catch(e){}
+  if(!j){if(++bad>15)throw new Error('Lost contact with Redline. Check the Library and the folders.');}else bad=0;
+  if(j&&j.state=='done')return j.result;
+  if(j&&j.state=='error')throw new Error(j.error||'It failed');
+  if(j&&j.state!='running')throw new Error('Redline restarted while this was running. Check the Library and the folders.');
+  if(j)orgBar(j);
+  await new Promise(r=>setTimeout(r,1000));}}
+ finally{orgBarOff();}}
+var ORGCANC=false;/*redline-fix95*/
+const NOTECSS='background:#18202a;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:10px 14px;font-size:13px;max-width:100%';
+function orgNoteBox(){let s=$('noteStack');if(!s){s=document.createElement('div');s.id='noteStack';s.style.cssText='position:fixed;right:16px;bottom:30px;z-index:9998;display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:min(520px,92vw)';document.body.appendChild(s);}return s;}
+function orgNote(h){let el=$('orgNote');if(!el){el=document.createElement('div');el.id='orgNote';el.style.cssText=NOTECSS;orgNoteBox().appendChild(el);}el.innerHTML=h;}
+window.alert=function(m){const s=orgNoteBox(),d=document.createElement('div'),t=document.createElement('div'),w=document.createElement('div'),x=document.createElement('button');d.style.cssText=NOTECSS;t.style.cssText='word-break:break-word';t.innerHTML=esc(String(m)).replace(/\n/g,'<br>');w.style.cssText='margin-top:6px';x.textContent='Close';x.onclick=()=>d.remove();w.appendChild(x);d.appendChild(t);d.appendChild(w);s.appendChild(d);while(s.children.length>4)s.firstChild.remove();};
+var ORGASKB=false;/*redline-fix96*/
+function orgAsk(msg,yes){return new Promise(res=>{if(ORGASKB){res(false);return;}ORGASKB=true;const s=orgNoteBox(),d=document.createElement('div'),t=document.createElement('div'),w=document.createElement('div'),y=document.createElement('button'),n=document.createElement('button');d.style.cssText=NOTECSS+';border-color:rgba(255,190,60,.7)';t.style.cssText='word-break:break-word;max-height:50vh;overflow:auto';t.innerHTML=esc(String(msg)).replace(/\n/g,'<br>');w.style.cssText='margin-top:8px;display:flex;gap:8px';y.textContent=yes||'Yes';n.textContent='No';const done=v=>{ORGASKB=false;d.remove();res(v);};y.onclick=()=>done(true);n.onclick=()=>done(false);w.appendChild(y);w.appendChild(n);d.appendChild(t);d.appendChild(w);s.appendChild(d);});}
+async function orgCancel(){if(!await orgAsk('Cancel this? Any file already moved is put back where it was.','Cancel it'))return;ORGCANC=true;try{await api('org_cancel',{});}catch(e){ORGCANC=false;alert(e.message);}}
+function orgNoteOff(){const e=$('orgNote');if(e)e.remove();}
+function orgInterrupted(j){const d=j.done||[];orgNote('<div class="k">'+(j.kind=='undo'?'An undo':'An organize')+' was interrupted by a restart</div><div class="muted" style="margin:4px 0;word-break:break-all">'+(j.name?esc(j.name)+'. ':'')+d.length+' file'+(d.length==1?' had':'s had')+' already been moved. '+(j.file?(j.both?esc(j.file)+' now exists in both places.':'It stopped while copying '+esc(j.file)+'. The unfinished copy was removed and the original is untouched.'):'')+' Nothing else was deleted. The Library list may be out of date until the next scan.</div><div>'+(d.length||j.both?'<button onclick="orgRecover(\'rollback\')">Roll back finished moves</button> ':'')+'<button onclick="orgRecover(\'dismiss\')">Dismiss</button></div>');}
+async function orgRecover(act){orgNoteOff();try{const r=await api('org_recover',{action:act});if(r&&r.job)await orgJobWait();}catch(e){orgNote('<div class="bad">'+esc(e.message)+'</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');return;}
+ if(act=='rollback')orgNote('<div>Rolled back. Run a scan so the Library list matches the folders.</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');LIB=null;if($('libBox').open)loadLib();}
+async function orgResume(){let j=null;try{j=await api('org_job',{});}catch(e){return;}
+ if(!j)return;if(j.state=='interrupted'){orgInterrupted(j);return;}if(j.state!='running')return;
+ let m;try{await orgJobWait();m='<div>The '+(j.kind=='undo'?'undo':j.kind=='rollback'?'roll back':'organize')+' finished.</div>';}catch(e){m='<div class="bad">'+esc(e.message)+'</div>';}
+ orgNote(m+'<div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');LIB=null;if($('libBox').open)loadLib();}
+async function orgUndo(){if(!await orgAsk('Undo the last organize?\n\nFiles it renamed or moved go back to their old names and folders. Files it deleted cannot come back.','Undo'))return;
+ let res;try{res=await orgRun('org_undo',{},'undo');}catch(e){alert(e.message);return;}
+ if(OV=='dup')ovClose();$('libsum').textContent='Refreshing the list ...';orgNote('<div>'+res.restored+' file'+(res.restored==1?'':'s')+' put back.'+(res.deleted?' '+res.deleted+' deleted file'+(res.deleted==1?' was':'s were')+' not restored.':'')+'</div><div style="margin-top:6px"><button onclick="orgNoteOff()">Close</button></div>');await loadLib();}
 var DISCS=null,DISCBUSY=false;/*redline-fix44*/
 async function discShow(){
  if(DISCS==null){
@@ -1331,9 +1610,9 @@ function setRows(){const b=$('setRows');if(!b)return;if(!SETALL){b.innerHTML='<s
 function setPlus(el){const nums=SET.parts.map(x=>x.num);SET.parts.push({path:el.dataset.p,name:el.dataset.n,num:Math.max(0,...nums)+1,on:true});setDraw();}
 async function addSet(){const ps=SET.parts.filter(x=>x.on);
  if(ps.length<2){$('addmsg').innerHTML='<span class="bad">Tick at least two discs for the set</span>';return;}
- if(!ids('datrk').length&&!confirm('No audio tracks selected. Continue anyway?'))return;
- if(xsJob().length&&!confirm('The subtitle files you added from the online search only go into this disc, not the others. Continue?'))return;
- if(!ovwOk())return;
+ if(!ids('datrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;
+ if(xsJob().length&&!await orgAsk('The subtitle files you added from the online search only go into this disc, not the others. Continue?'))return;
+ if(!await ovwOk())return;
  try{const r=await api('add_disc_set',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),overwrite:$('ovw').checked,set:{name:SET.name.trim(),word:SET.word,dir:SET.dir.trim(),parts:ps.map(x=>({path:x.path,num:x.num}))}});
   const msg='Added to queue: '+r.jobs.length+' discs of '+SET.name.trim();P=null;DQ=null;SET=null;lastQueue='';if(LIBBACK||!$('stayOpen').checked)ovClose();
   $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
@@ -1353,7 +1632,7 @@ async function discPoll(){DPT=null;if(!DISCS)return;
  if(DSTALE&&!document.querySelector('#libtable .lx'))discShow();
  discPollStart();}
 /*redline-fix57*/
-function ovwOk(){const b=$('ovw');if(!b||!b.checked)return true;let n=$('oname').value.trim();if(!/\.mkv$/i.test(n))n+='.mkv';return confirm('This will permanently replace "'+n+'" in the output folder once the new file passes the check. The old file cannot be recovered.\n\nContinue?');}
+async function ovwOk(){/*redline-fix97*/const b=$('ovw');if(!b||!b.checked)return true;let n=$('oname').value.trim();if(!/\.mkv$/i.test(n))n+='.mkv';return await orgAsk('This will permanently replace "'+n+'" in the output folder once the new file passes the check. The old file cannot be recovered.\n\nContinue?');}
 function discSort(k){DSORT=DSORT.k==k?{k:k,d:-DSORT.d}:{k:k,d:1};discShow();}
 function dsa(k){return DSORT.k==k?(DSORT.d>0?' &#9650;':' &#9660;'):'';}
 /*redline-fix54*/
@@ -1444,7 +1723,7 @@ function dcmpHTML(d,m){const C=DCMP[d.path];
   +'<ul>'+N.map(n=>'<li class="'+nc[n[0]]+'">'+esc(n[1])+'</li>').join('')+'</ul>'
   +'<div class="muted">The right column is the disc\'s longest title with your Settings defaults ('+(O.enc?'HEVC at '+O.br+' Mb/s':'video copied as it is')+', all audio and subtitle tracks kept)'+(C.measured?'':'. Bitrates could not be measured, so sizes are rough')+'.</div>';}
 async function discDel(di,mi){const d=DISCS.discs[di],m=d&&(d.matches||[])[mi];if(!m)return;
- if(!confirm('Delete this video?\n\n'+m.file+'\n'+gb(m.size)+'\n'+m.path+'\n\nIt is removed from the disk and cannot be undone.'))return;
+ if(!await orgAsk('Delete this video?\n\n'+m.file+'\n'+gb(m.size)+'\n'+m.path+'\n\nIt is removed from the disk and cannot be undone.'))return;
  try{const r=await api('disc_video_delete',{path:d.path,video:m.path});d.matches=r.matches;d.video=r.matches.map(x=>x.file);DSTALE=true;discRow(d);discPollStart();}catch(e){alert(e.message);}}
 /*redline-fix63*/
 var OFD='',OFL=[],OFP=null,OFC='';
@@ -1498,7 +1777,7 @@ function scanUI(sc){if(!sc)return;
  const lb=$('libBtn'),lc=$('libCnt');/*redline-fix46*/
  if(lb&&lc){lb.classList.toggle('scn',!!sc.running);lc.hidden=!sc.running;lc.textContent=sc.running?(sc.phase=='listing'?sc.listed:sc.done).toLocaleString():'';lb.title=sc.running?(sc.phase=='listing'?'Scanning the library: finding video files, '+sc.listed.toLocaleString()+' so far':'Scanning the library: '+sc.done.toLocaleString()+' of '+sc.total.toLocaleString()+' files'):'';}
  wasScanning=sc.running;}
-async function scanToggle(){try{await api(ST&&ST.scan&&ST.scan.running?'scan_stop':'scan',{});}catch(e){alert(e.message)}tick();}
+async function scanToggle(){if(!(ST&&ST.scan&&ST.scan.running))SKIPS.clear();try{await api(ST&&ST.scan&&ST.scan.running?'scan_stop':'scan',{});}catch(e){alert(e.message)}tick();}
 
 // ---------- settings ----------
 const FIELDS=[
@@ -1558,6 +1837,17 @@ const FIELDS=[
  ['allowed_clients','text','Allowed clients','Networks or addresses that may open Redline, comma separated, for example 192.168.0.0/24, 10.0.0.5. Blank allows everyone. Others get an error page. If you lock yourself out, clear allowed_clients in settings.json and restart redline.service.'],
  ['listen_address','text','Listen address','Address the page listens on. 0.0.0.0 means every network interface. Takes effect after redline.service restarts.'],
  ['dup_runtime_secs','number','Duplicate runtime match (seconds)','Files with the same title count as duplicates when their lengths differ by no more than this.'],
+ ['org_preset','choice','File names for kept versions','Pick the media server you use. Each wants the version text after the movie name, with a dash. Custom lets you write your own.',[['plex','Plex'],['embyjf','Emby / Jellyfin'],['custom','Custom']]],
+ ['org_info_plex','info','Template',''],
+ ['org_info_embyjf','info','Template',''],
+ ['org_template','text','Custom template','Text in [ ] is left out when everything inside it is empty. {name} is Title (Year), {label} is the version text such as 1080p, {edition} is the edition as found in the file name, such as {edition-Extended}, and {edition_text} is the same without the braces. It must contain {name}. Put separators such as a dash or a dot inside the [ ] so they disappear with it.'],
+ ['org_res','restab','Resolution names','A file gets the first row it reaches in width or height, so put the biggest first. Use 0 to ignore one of them. The last row is used when nothing else matches.'],
+ ['org_codecs','codtab','Codec names','The codec name inside the file, and the name to show for it. Codecs that are not listed show their own name in capitals.'],
+ ['org_hdr_name','text','HDR name','Added to the version text of an HDR or Dolby Vision file. Blank leaves it out.'],
+ ['org_audio','check','Best audio track in the version text','Adds the best audio track of each file at the end of the version text, for example DTS-HD MA 5.1 or FLAC 2.0. Lossless tracks rank first, then more channels. Commentary tracks are skipped. You can still switch it off for one file on the Name step.'],
+ ['org_sep','choice','Separator in the version text','Goes between the parts of the version text, for example 1080p HEVC or 1080p.HEVC.',[['space','Space'],['dot','Dot'],['dash','Dash'],['underscore','Underscore']]],
+ ['org_verify','check','Verify cross-disk copies with a checksum','When Organize or Undo has to copy a file to another disk, read the copy back and compare checksums before the original is removed. Slower, with one extra read of each file. The Apply screen has a tick box that starts from this setting.'],
+ ['org_bitrate_pct','number','Higher bitrate hint (percent)','Shows Higher video bitrate on a file when its bitrate is this much higher than the other. 0 turns the hint off.'],
  ['totals_view','choice','Show totals for','Click the button next to Totals to switch for now.',[['all','All time'],['run','This run']]],
  ['totals_freed','check','Show Freed',''],
  ['totals_ready','check','Show Ready to free',''],
@@ -1566,6 +1856,7 @@ const FIELDS=[
 ];
 const SECS=[
  ['fin','Folders, Library and Finished Tasks',true,['media_root','library_dir','library_exclude','dup_runtime_secs','delete_original_enabled','finished_autoclear','totals_view','totals_freed','totals_ready','totals_done','totals_time']],/*redline-fix46*/
+ ['org','Naming and organizing',false,['org_preset','org_info_plex','org_info_embyjf','org_template','org_res','org_codecs','org_hdr_name','org_sep','org_audio','org_bitrate_pct','org_verify']],
  ['encode','Encoding',true,['vaapi_device','target_2160','target_1080','target_720','target_480','remux_factor','old_codec_factor','min_savings_gb']],
  ['queue','Queue and drives',true,['quiet_enabled','quiet_start','quiet_end','stall_seconds','drive_timeout','drive_retry']],
  ['tracks','Tracks',true,['languages','audio_names']],
@@ -1576,19 +1867,39 @@ const SECS=[
  ['access','Access',false,['logout_url','allowed_clients','listen_address']],
 ];
 // a field shows only when its rule holds: "key" = box ticked, "key=value" = equals, "key*" = not empty
-const SDEP={quiet_start:'quiet_enabled',quiet_end:'quiet_enabled',level_lufs:'level_target=custom',level_center:'level_preset=custom',level_threshold:'level_preset=custom',level_ratio:'level_preset=custom',level_attack:'level_preset=custom',level_release:'level_preset=custom',subs_pass:'subs_user*',notify_done:'notify_urls|webhook_url*',notify_failed:'notify_urls|webhook_url*',notify_queue:'notify_urls|webhook_url*'};
-const SWIDE=['media_root','library_dir','notify_urls','webhook_url','allowed_clients','logout_url'];
+const SDEP={org_info_plex:'org_preset=plex',org_info_embyjf:'org_preset=embyjf',org_template:'org_preset=custom',quiet_start:'quiet_enabled',quiet_end:'quiet_enabled',level_lufs:'level_target=custom',level_center:'level_preset=custom',level_threshold:'level_preset=custom',level_ratio:'level_preset=custom',level_attack:'level_preset=custom',level_release:'level_preset=custom',subs_pass:'subs_user*',notify_done:'notify_urls|webhook_url*',notify_failed:'notify_urls|webhook_url*',notify_queue:'notify_urls|webhook_url*'};
+const SWIDE=['org_template','org_res','org_codecs','media_root','library_dir','notify_urls','webhook_url','allowed_clients','logout_url'];
 const SOPEN={};
 function sDeps(){document.querySelectorAll('#settings [data-dep]').forEach(w=>{const r=w.dataset.dep;let ok;
  if(r.endsWith('*')){ok=r.slice(0,-1).split('|').some(k=>{const e=$('s_'+k);return !!e&&(e.value.trim()!==''||(!!S[k+'_set']&&!e.dataset.dirty));});}
  else if(r.includes('=')){const [k,v]=r.split('=');const e=$('s_'+k);ok=!!e&&e.value==v;}
  else{const e=$('s_'+r);ok=!!e&&e.checked;}
  w.hidden=!ok;});}
+/*redline-fix79*/let ORGTB={},ORGDEF={};
+const orgTbParse=(k,t)=>String(t||'').split('\n').filter(x=>x.trim()).map(l=>{if(k=='org_res'){const p=l.split(',').map(x=>x.trim());while(p.length<3)p.push('');return p.slice(0,3);}const i=l.indexOf('=');return i<0?[l.trim(),'']:[l.slice(0,i).trim(),l.slice(i+1).trim()];});
+const orgTbSer=k=>ORGTB[k].filter(r=>r.some(x=>x!=='')).map(r=>k=='org_res'?[r[0],r[1]===''?'0':r[1],r[2]===''?'0':r[2]].join(','):r[0]+'='+r[1]).join('\n');
+function orgTbErr(k,r){if(k=='org_res'){if(!r[0])return 'Type a name';if(r[0].length>12)return 'The name can be 12 characters at most';if(/[,\/\\]/.test(r[0]))return 'The name cannot contain a comma or a slash';if(!/^\d*$/.test(r[1])||!/^\d*$/.test(r[2]))return 'Width and height must be whole numbers';return '';}
+ if(!/^[A-Za-z0-9_]{1,30}$/.test(r[0]))return 'The codec can only have letters, numbers and underscores';if(!r[1])return 'Type the name to show';if(r[1].length>20)return 'The name can be 20 characters at most';if(/[\/\\]/.test(r[1]))return 'The name cannot contain a slash';return '';}
+function orgTbSync(k,quiet){$('s_'+k).value=orgTbSer(k);if(!quiet)SDIRTY=true;ORGTB[k].forEach((r,i)=>{const e=$('te_'+k+'_'+i);if(e)e.textContent=orgTbErr(k,r);});}
+function orgTbIn(k,i,j,v){ORGTB[k][i][j]=v.trim();orgTbSync(k);}
+function orgTbAdd(k){ORGTB[k].push(k=='org_res'?['','','']:['','']);orgTbDraw(k);orgTbSync(k);}
+function orgTbDel(k,i){ORGTB[k].splice(i,1);orgTbDraw(k);orgTbSync(k);}
+function orgTbMove(k,i,d){const T=ORGTB[k],j=i+d;if(j<0||j>=T.length)return;[T[i],T[j]]=[T[j],T[i]];orgTbDraw(k);orgTbSync(k);}
+function orgTbReset(k){ORGTB[k]=orgTbParse(k,ORGDEF[k]);orgTbDraw(k);orgTbSync(k);}
+function orgTbDraw(k){const el=$('tb_'+k);if(!el)return;const res=k=='org_res',T=ORGTB[k],hd=res?['Name','Min width','Min height']:['Codec in the file','Name to show'];
+ const inp=(i,j,ph)=>`<input type="text" value="${esc(T[i][j])}" placeholder="${ph}" spellcheck="false" oninput="orgTbIn('${k}',${i},${j},this.value)">`;
+ el.innerHTML=`<style>.otb .orow{display:grid;gap:8px;align-items:center;margin-bottom:6px}#tb_${k} .orow{grid-template-columns:${res?'1.4fr 1fr 1fr auto auto auto':'1fr 1.4fr auto'}}.otb .oh{font-size:.85em;opacity:.7}.otb .oe{grid-column:1/-1;font-size:.85em;color:#ff8a8a;margin:-2px 0 2px}.otb .orow button{padding:4px 9px}</style>
+ <div class="orow oh">${hd.map(x=>'<div>'+x+'</div>').join('')}${res?'<div></div><div></div><div></div>':'<div></div>'}</div>
+ ${T.map((r,i)=>`<div class="orow">${res?inp(i,0,'1080p')+inp(i,1,'0')+inp(i,2,'0')+`<button title="Move up" ${i?'':'disabled'} onclick="orgTbMove('${k}',${i},-1)">&#9650;</button><button title="Move down" ${i<T.length-1?'':'disabled'} onclick="orgTbMove('${k}',${i},1)">&#9660;</button>`:inp(i,0,'hevc')+inp(i,1,'HEVC')}<button title="Remove this row" onclick="orgTbDel('${k}',${i})">&#10005;</button><div class="oe" id="te_${k}_${i}">${esc(orgTbErr(k,r))}</div></div>`).join('')}
+ <div class="lvrow"><button onclick="orgTbAdd('${k}')">Add row</button><button onclick="orgTbReset('${k}')">Reset to defaults</button></div>`;}
+function orgTbInit(d){ORGDEF=d.org_defaults||{};['org_res','org_codecs'].forEach(k=>{ORGTB[k]=orgTbParse(k,S[k]);orgTbDraw(k);orgTbSync(k,true);});SDIRTY=false;}
 async function loadSettings(){
  const d=await api('settings');S=d.settings;SDIRTY=false;TOTV=null;
  const field=k=>{const f=FIELDS.find(x=>x[0]==k);if(!f)return '';const [,t,l,h]=f;let inp;
   if(t=='choice')inp=`<select id="s_${k}">${f[4].map(([v,n])=>`<option value="${esc(v)}" ${S[k]==v?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
   else if(t=='textarea')inp=`<textarea id="s_${k}" spellcheck="false" rows="4">${esc(S[k])}</textarea>`;
+  else if(t=='restab'||t=='codtab')inp=`<textarea id="s_${k}" hidden>${esc(S[k])}</textarea><div id="tb_${k}" class="otb"></div>`;
+  else if(t=='info'){const p=(d.org_presets||{})[k.slice(9)]||{};inp=`<div id="s_${k}" style="font-family:monospace;word-break:break-all">${esc(p.template||'')}</div><div class="help">Example: ${esc(p.example||'')}</div>`;}
   else if(t=='check')inp=`<label class="schk"><input type="checkbox" id="s_${k}" ${S[k]?'checked':''}> ${esc(l)}</label>`;
   else if(t=='device')inp=`<select id="s_${k}"><option value="">Auto</option>${d.devices.map(x=>`<option value="${esc(x)}" ${S[k]==x?'selected':''}>${esc(x)} (${esc(d.device_names[x]||'GPU')})</option>`).join('')}${S[k]&&!d.devices.includes(S[k])?`<option selected>${esc(S[k])}</option>`:''}</select>`;
   else if(t=='secret')inp=`<span class="lvrow"><input type="password" id="s_${k}" autocomplete="new-password" placeholder="${S[k+'_set']?'Saved. Type to replace it.':'Not set'}" oninput="this.dataset.dirty=1" style="flex:1;min-width:0">${S[k+'_set']?`<button onclick="const e=$('s_${k}');e.value='';e.dataset.dirty=1;e.placeholder='Removed when you save';SDIRTY=true;sDeps()">Forget</button>`:''}</span>`;
@@ -1597,12 +1908,12 @@ async function loadSettings(){
  $('settings').innerHTML=`<div class="muted">ffmpeg: ${d.ffmpeg?'<span class="ok">found</span>':'<span class="bad">not found (nothing can run)</span>'} &middot; ffprobe: ${d.ffprobe?'<span class="ok">found</span>':'<span class="bad">not found (files cannot be read or added)</span>'} &middot; apprise: ${d.apprise?'<span class="ok">found</span>':'<span class="warn">not found (notifications will not be sent)</span>'} &middot; mkvpropedit: ${d.mkvpropedit?'<span class="ok">found</span>':'<span class="warn">not found (bitrate tags will not be refreshed)</span>'} &middot; ffsubsync: ${d.ffsubsync?'<span class="ok">found</span>':'<span class="warn">not found (subtitle timing will not be checked)</span>'} &middot; GPU in use: ${!d.device_in_use?'<span class="bad">none found (re-encode jobs cannot run, copy jobs still can)</span>':d.device_ok?'<span class="ok">'+esc(d.device_name)+'</span> ('+esc(d.device_in_use)+', VAAPI)':'<span class="bad">'+esc(d.device_in_use)+' does not exist (re-encode jobs cannot run)</span>'}</div>
  ${SECS.map(([id,title,open,keys])=>`<details class="ssec" ${(id in SOPEN?SOPEN[id]:open)?'open':''} ontoggle="SOPEN['${id}']=this.open${id=='fin'?';if(this.open)histLoad()':''}"><summary>${esc(title)}</summary><div class="sfields">${keys.map(field).join('')}${id=='fin'?'<div id="hbody" class="sf wide muted">Loading...</div><div class="sf wide"><label>Kept duplicate groups</label><div class="help">Groups you chose to keep as they are, so they no longer show as duplicates.</div><div class="lvrow" style="margin-top:6px"><button class="danger" onclick="dupReset()">Reset kept groups</button></div></div>':''}</div></details>`).join('')}
   <div class="sbar"><button onclick="saveSettings()">Save settings</button><button data-dep="notify_urls|webhook_url*" onclick="testNotify()">Send test notification</button><button class="danger" onclick="totReset()">Reset totals</button><span id="smsg"></span></div>`;
- $('settings').oninput=$('settings').onchange=sDeps;sDeps();if('fin' in SOPEN?SOPEN.fin:true)histLoad();}
+ orgTbInit(d);$('settings').oninput=$('settings').onchange=sDeps;sDeps();if('fin' in SOPEN?SOPEN.fin:true)histLoad();}
 const fmtB=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';/*redline-fix35*/
 async function histLoad(){const b=$('hbody');if(!b)return;
  try{const d=await api('hist_info');
   b.className='sf wide';
-  b.innerHTML=[['history','Finished list history','The log behind the Finished list. Clearing it empties the Finished list. The films and the Done in Redline badges stay.',d.history,'entries'],['jobs','Saved job files','One small file for each finished job. The Library uses them for the Done in Redline badge, so clearing them removes those badges.',d.jobs,'files']].map(([k,t,h,x,w])=>`<div style="margin-bottom:14px"><label>${t}</label><div>${x.count} ${w}, ${fmtB(x.bytes)}</div><div class="help">${h}</div><div class="lvrow" style="margin-top:6px"><button onclick="histView('${k}')">View</button><button class="danger" onclick="histClear('${k}',${x.count})">Clear</button></div><div id="hv_${k}"></div></div>`).join('');
+  b.innerHTML=[['history','Finished list history','The log behind the Finished list. Clearing it empties the Finished list. The films and the Done in Redline badges stay.',d.history,'entries'],['jobs','Saved job files','One small file for each finished job. The Library uses them for the Done in Redline badge, so clearing them removes those badges.',d.jobs,'files']].map(([k,t,h,x,w])=>`<div style="margin-bottom:14px"><label>${t}</label><div>${x.count} ${w}, ${fmtB(x.bytes)}</div><div class="help">${h}</div><div class="lvrow" style="margin-top:6px"><button onclick="histView('${k}')">View</button><button class="danger" onclick="histClearSet('${k}',${x.count})">Clear</button></div><div id="hv_${k}"></div></div>`).join('');
  }catch(e){b.innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function histView(k){const el=$('hv_'+k);if(el.dataset.open){el.dataset.open='';el.innerHTML='';return;}
  el.innerHTML='<span class="muted">Loading...</span>';
@@ -1610,15 +1921,15 @@ async function histView(k){const el=$('hv_'+k);if(el.dataset.open){el.dataset.op
   const dt=t=>t?new Date(t*1000).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
   el.innerHTML=d.rows.length?`<div style="max-height:240px;overflow:auto;margin-top:6px"><table>${d.rows.map(r=>`<tr><td>${esc(dt(r.when))}</td><td>${esc(r.name)}</td><td>${esc(r.result||(r.by?'by '+r.by:''))}</td></tr>`).join('')}</table></div>${d.total>d.rows.length?`<div class="muted">Showing the newest ${d.rows.length} of ${d.total}.</div>`:''}`:'<span class="muted">Nothing saved.</span>';
  }catch(e){el.innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
-async function histClear(k,n){if(!n){$('hv_'+k).innerHTML='<span class="muted">Nothing to clear.</span>';return;}
- if(!confirm(k=='jobs'?'Delete '+n+' saved job files? Films Redline made will lose their Done in Redline badge.':'Clear the finished list history ('+n+' entries)? The films themselves are not touched.'))return;
+/*redline-fix70*/async function histClearSet(k,n){if(!n){$('hv_'+k).innerHTML='<span class="muted">Nothing to clear.</span>';return;}
+ if(!await orgAsk(k=='jobs'?'Delete '+n+' saved job files? Films Redline made will lose their Done in Redline badge.':'Clear the finished list history ('+n+' entries)? The films themselves are not touched.'))return;
  try{await api(k=='jobs'?'hist_clear_jobs':'clear',{});lastQueue='';LIB=null;if($('libBox').open)loadLib();await histLoad();tick();}catch(e){$('hv_'+k).innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 async function testNotify(){$('smsg').innerHTML='<span class="muted">Sending...</span>';
  try{const r=await api('notify_test',{urls:$('s_notify_urls').value,webhook:$('s_webhook_url').value});$('smsg').innerHTML='<span class="ok">Sent</span>';}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
-async function saveSettings(){const o={};FIELDS.forEach(([k,t])=>{if(t=='head')return;const e=$('s_'+k);if(t=='secret'&&!e.dataset.dirty)return;o[k]=t=='check'?e.checked:e.value;});
- if(o.delete_original_enabled&&!S.delete_original_enabled&&!confirm('Turn on deleting originals? Each delete still asks twice.'))return;
- try{await api('settings',o);await loadSettings();$('smsg').innerHTML='<span class="ok">Saved</span>';browse('');LIB=null;if($('libBox').open)loadLib();}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
+async function saveSettings(){const o={};FIELDS.forEach(([k,t])=>{if(t=='head'||t=='info')return;const e=$('s_'+k);if(t=='secret'&&!e.dataset.dirty)return;o[k]=t=='check'?e.checked:e.value;});
+ if(o.delete_original_enabled&&!S.delete_original_enabled&&!await orgAsk('Turn on deleting originals? Each delete still asks twice.'))return;
+ try{await api('settings',o);await loadSettings();$('smsg').innerHTML='<span class="ok">Saved</span>';browse('');LIB=null;ORG=null;if($('libBox').open)loadLib();}catch(e){$('smsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>';}}
 
 loadSettings().then(()=>browse('')).catch(e=>{$('settings').innerHTML='<span class="bad">'+esc(e.message)+'</span>';});
-dialInit();ledInit();tick();setInterval(tick,2000);
+dialInit();ledInit();tick();setInterval(tick,2000);orgResume();
 </script></body></html>
