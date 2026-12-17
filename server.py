@@ -169,7 +169,7 @@ def library():
         if e.get('result') == 'ok' and o and o in cache and not e.get('out_deleted') and o != e.get('in'):
             j = read_json(os.path.join(QUEUE, 'done', str(e.get('id')) + '.json'), None) or {}
             done[o] = {'id': e.get('id'), 'finished': e.get('finished'), 'by': j.get('by')}
-    return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, [])}
+    return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, []), 'orglast': org_last(), 'orgcfg': org_cfg(), 'orgpref': (read_json(ORGPREF, {}) or {}).get(root.rstrip('/'), [])}  # redline-fix78, fix91
 
 def notify_test(r):
     import datetime
@@ -906,6 +906,7 @@ def hist_cmp(jid):  # redline-fix39: both files side by side for a finished job
     note = 'Disc source' if e.get('disc') else 'Original deleted' if e.get('original_deleted') else '' if orig else 'Original not found'
     ka, ks = job.get('audio'), job.get('subs')
     return {'orig': orig, 'new': new, 'note': note, 'mode': e.get('mode'), 'disc': bool(e.get('disc')),
+            'orig_path': e.get('in'), 'new_path': e.get('out'), 'disc_title': (e.get('disc') or {}).get('title'),  # redline-fix67
             'kept_a': ka if isinstance(ka, list) else None, 'kept_s': ks if isinstance(ks, list) else None}
 
 DUPKEEP = os.path.join(STATE, 'dup_keep.json')  # redline-fix41: duplicate groups the user chose to keep
@@ -1071,6 +1072,676 @@ def lib_delete(path, keep):  # redline-fix40: delete one copy of a duplicate, on
         if cache.pop(path, None) is not None:
             write_json(LIBRARY, cache)
     return {'ok': True}
+
+ORGLOG = os.path.join(STATE, 'orglog.json')  # redline-fix75: what the last organize runs moved, for Undo
+ORGPREF = os.path.join(STATE, 'orgpref.json')  # redline-fix91: where kept files went last time, per library folder
+ORG_LOCK = threading.Lock()
+import errno, hashlib  # redline-fix92: moving between disks, and the organize job that runs in the background
+ORG_JOB = {}
+ORG_JOBL = threading.Lock()
+ORG_JOBF = os.path.join(STATE, 'orgjob.json')
+ORG_REC = {}
+
+def org_jsave():
+    if not ORG_JOB.get('persist'):
+        return
+    try:
+        write_json(ORG_JOBF, {k: ORG_JOB.get(k) for k in ('state', 'kind', 'name', 'done', 'cur', 'part', 'total')})
+    except OSError:
+        pass
+
+def org_jclear():
+    ORG_JOB.pop('persist', None)
+    if ORG_REC:
+        return
+    try:
+        os.remove(ORG_JOBF)
+    except OSError:
+        pass
+
+def org_note(src, dst):
+    ORG_JOB.setdefault('done', []).append([src, dst])
+    org_jsave()
+
+def org_boot():
+    j = read_json(ORG_JOBF, None)
+    if not isinstance(j, dict) or j.get('state') not in ('running', 'interrupted'):
+        return
+    part = j.get('part')
+    if part and str(part).endswith('.redline-part'):
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+    cur = j.get('cur')
+    both = bool(cur and len(cur) == 2 and os.path.exists(cur[0]) and os.path.exists(cur[1]))
+    ORG_REC.update(state='interrupted', kind=j.get('kind'), name=j.get('name') or '', done=j.get('done') or [],
+                   cur=cur, both=both, file=os.path.basename(cur[1]) if cur else '', total=j.get('total'))
+    j['state'] = 'interrupted'
+    j['part'] = None
+    write_json(ORG_JOBF, j)
+
+def org_dev(p):
+    while p and not os.path.exists(p):
+        q = os.path.dirname(p)
+        if q == p:
+            break
+        p = q
+    return os.stat(p).st_dev
+
+def org_cross(moves):
+    n = sz = 0
+    for a, b in moves:
+        try:
+            if os.stat(a).st_dev != org_dev(os.path.dirname(b)):
+                n += 1
+                sz += os.path.getsize(a)
+        except OSError:
+            pass
+    return n, sz
+
+def org_mv(a, b, verify=False):
+    try:
+        os.rename(a, b)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    size = os.path.getsize(a)
+    if ORG_JOB.get('cancel'):  # redline-fix95
+        raise OSError('cancelled')
+    if shutil.disk_usage(os.path.dirname(b)).free < size + 100 * 2 ** 20:
+        raise OSError('there is not enough free space on the disk for %s' % os.path.basename(b))
+    tmp = b + '.redline-part'
+    ORG_JOB.update(file=os.path.basename(b), phase='copy', cur=[a, b], part=tmp)
+    org_jsave()
+    h = hashlib.sha256() if verify else None
+    try:
+        with open(a, 'rb') as fi, open(tmp, 'wb') as fo:
+            while True:
+                buf = fi.read(8 << 20)
+                if not buf:
+                    break
+                fo.write(buf)
+                if h:
+                    h.update(buf)
+                ORG_JOB['bytes'] = ORG_JOB.get('bytes', 0) + len(buf)
+                if ORG_JOB.get('cancel'):  # redline-fix95
+                    raise OSError('cancelled')
+            fo.flush()
+            os.fsync(fo.fileno())
+            if verify and hasattr(os, 'posix_fadvise'):
+                try:
+                    os.posix_fadvise(fo.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                except OSError:
+                    pass
+        shutil.copystat(a, tmp)
+        if os.path.getsize(tmp) != size:
+            raise OSError('the copy of %s has a different size, the original was kept' % os.path.basename(a))
+        if verify:
+            ORG_JOB['phase'] = 'verify'
+            h2 = hashlib.sha256()
+            with open(tmp, 'rb') as f:
+                while True:
+                    buf = f.read(8 << 20)
+                    if not buf:
+                        break
+                    h2.update(buf)
+                    ORG_JOB['bytes'] = ORG_JOB.get('bytes', 0) + len(buf)
+                    if ORG_JOB.get('cancel'):  # redline-fix95
+                        raise OSError('cancelled')
+            if h2.hexdigest() != h.hexdigest():
+                raise OSError('the copy of %s does not match the original (checksum), the original was kept' % os.path.basename(a))
+        os.rename(tmp, b)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        ORG_JOB.update(cur=None, part=None, phase='copy')
+        org_jsave()
+        raise
+    ORG_JOB['phase'] = 'copy'
+    try:
+        os.remove(a)
+    except OSError:
+        try:
+            os.remove(b)
+        except OSError:
+            pass
+        ORG_JOB.update(cur=None, part=None)
+        org_jsave()
+        raise
+    ORG_JOB.update(cur=None, part=None)
+
+def org_rollback():
+    with ORG_LOCK:
+        done = [(x[0], x[1]) for x in (ORG_REC.get('done') or [])]
+        cur = ORG_REC.get('cur')
+        back = [(dst, src) for src, dst in reversed(done) if os.path.exists(dst) and not os.path.exists(src)]
+        ORG_JOB.update(bytes=0, total=org_cross(back)[1], steps=1, done=[], persist=False)
+        try:
+            if ORG_REC.get('both') and cur and os.path.getsize(cur[0]) == os.path.getsize(cur[1]):
+                os.remove(cur[1])
+            for dst, src in back:
+                os.makedirs(os.path.dirname(src), exist_ok=True)
+                org_mv(dst, src)
+        except OSError as e:
+            raise ValueError('could not roll back: %s' % e)
+        ORG_REC.clear()
+        try:
+            os.remove(ORG_JOBF)
+        except OSError:
+            pass
+        return {'ok': True, 'restored': len(back)}
+
+def org_start(kind, r):
+    with ORG_JOBL:
+        if ORG_JOB.get('state') == 'running':
+            raise ValueError('an organize or undo is still running, wait for it to finish')
+        if ORG_REC and kind != 'rollback':
+            raise ValueError('an earlier organize was interrupted by a restart, roll it back or dismiss it first')
+        ORG_JOB.clear()
+        if isinstance(r, dict) and r.get('verify') is not None:
+            ver = bool(r.get('verify'))
+        else:
+            ver = bool(load_settings().get('org_verify'))
+        ORG_JOB.update(state='running', kind=kind, bytes=0, total=0, steps=1, phase='copy', file='', name='',
+                       result=None, error=None, verify=ver, done=[])
+
+    def run():
+        try:
+            if kind == 'apply':
+                res = org_apply(r)
+            elif kind == 'undo':
+                res = org_undo()
+            else:
+                res = org_rollback()
+            ORG_JOB.update(state='done', result=res)
+        except Exception as e:
+            ORG_JOB.update(state='error', error=str(e))
+        org_jclear()
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(float(os.environ.get('REDLINE_ORG_WAIT', '1')))  # redline-fix94
+    if ORG_JOB.get('state') == 'done':
+        return ORG_JOB['result']
+    if ORG_JOB.get('state') == 'error':
+        raise ValueError(ORG_JOB['error'])
+    return {'job': True}
+
+def org_job():
+    if not ORG_JOB.get('state') and ORG_REC:
+        return dict(ORG_REC)
+    return {k: ORG_JOB.get(k) for k in ('state', 'kind', 'bytes', 'total', 'steps', 'phase', 'file', 'name', 'result', 'error')}
+
+def org_cancel():
+    if ORG_JOB.get('state') != 'running':
+        raise ValueError('nothing is running')
+    ORG_JOB['cancel'] = True  # redline-fix95
+    return {'ok': True}
+
+def org_recover(r):
+    if not ORG_REC:
+        raise ValueError('nothing to recover')
+    act = r.get('action')
+    if act == 'dismiss':
+        ORG_REC.clear()
+        try:
+            os.remove(ORG_JOBF)
+        except OSError:
+            pass
+        return {'ok': True}
+    if act == 'rollback':
+        return org_start('rollback', None)
+    raise ValueError('unknown action')
+ORG_BAD = re.compile(r'[{}/\\:*?"<>|\x00-\x1f]')
+
+def org_clean(x, n):
+    return ORG_BAD.sub('', str(x or '')).strip(' .')[:n].strip()
+
+def org_last():
+    lg = read_json(ORGLOG, [])
+    if not lg:
+        return None
+    b = lg[-1]
+    return {'name': b.get('name'), 'moved': len(b.get('moves') or []), 'deleted': len(b.get('deleted') or [])}
+
+def refs_repath(pairs):  # redline-fix75: history, finished jobs and the Library list follow files that moved
+    m = dict(pairs)
+    entries = history()
+    changed = False
+    for e in entries:
+        for k in ('in', 'out'):
+            if e.get(k) in m:
+                e[k] = m[e[k]]
+                changed = True
+                if e.get('id'):
+                    cmp_drop(e.get('id'))
+    if changed:
+        history_write(entries)
+    dd = os.path.join(QUEUE, 'done')
+    try:
+        names = [n for n in os.listdir(dd) if n.endswith('.json')]
+    except OSError:
+        names = []
+    for n in names:
+        p = os.path.join(dd, n)
+        job = read_json(p, None) or {}
+        ch = False
+        for k in ('input', 'output'):
+            if job.get(k) in m:
+                job[k] = m[job[k]]
+                ch = True
+        if ch:
+            write_json(p, job)
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+        ch = False
+        for a, b in pairs:
+            if a in cache:
+                cache[b] = cache.pop(a)
+                ch = True
+        if ch:
+            write_json(LIBRARY, cache)
+
+def org_sidecars(d, fn):  # side files of one video: same name start, not a video, and not closer to another video in the folder
+    base = os.path.splitext(fn)[0]
+    names = sorted(os.listdir(d))
+    vids = [os.path.splitext(x)[0] for x in names if os.path.splitext(x)[1].lower() in VIDEO_EXT]
+    out = []
+    for n in names:
+        if n == fn or os.path.splitext(n)[1].lower() in VIDEO_EXT or n.endswith('.redline-partial'):
+            continue
+        if not n.startswith(base + '.'):
+            continue
+        owner = max([b for b in vids if n.startswith(b + '.')] or [base], key=len)
+        if owner == base:
+            out.append(n)
+    return out
+
+# redline-fix78: file names come from a template. Text in [ ] is left out when every value inside it is empty.
+ORG_PRESETS = {'plex': '{name}[ - {label}][ {edition}]', 'embyjf': '{name}[ - {edition_text} {label}]'}
+ORG_TOKEN = re.compile(r'\[([^\[\]]*)\]|\{(name|label|edition|edition_text)\}')
+ORG_IN = re.compile(r'\{(name|label|edition|edition_text)\}')
+
+def org_render(tpl, v):
+    def one(m):
+        if m.group(2):
+            return v.get(m.group(2), '')
+        inner = m.group(1)
+        toks = ORG_IN.findall(inner)
+        if toks and not any(v.get(k) for k in toks):
+            return ''
+        return ORG_IN.sub(lambda q: v.get(q.group(1), ''), inner)
+    return re.sub(r'\s+', ' ', ORG_TOKEN.sub(one, tpl)).strip()
+
+def org_template(s):
+    return ORG_PRESETS.get(s.get('org_preset')) or s.get('org_template') or ORG_PRESETS['plex']
+
+def org_presets():
+    v = {'name': 'Title (2024)', 'label': '1080p', 'edition': '{edition-Extended}', 'edition_text': 'Extended'}
+    return {k: {'template': t, 'example': org_render(t, v) + '.mkv'} for k, t in ORG_PRESETS.items()}
+
+def org_cfg():
+    s = load_settings()
+    res = []
+    for ln in str(s['org_res']).splitlines():
+        p = [x.strip() for x in ln.split(',')]
+        if len(p) == 3 and p[0] and p[1].isdigit() and p[2].isdigit():
+            res.append([p[0], int(p[1]), int(p[2])])
+    codecs = {}
+    for ln in str(s['org_codecs']).splitlines():
+        k, _, v = ln.partition('=')
+        if k.strip() and v.strip():
+            codecs[k.strip().lower()] = v.strip()
+    sep = {'space': ' ', 'dot': '.', 'dash': '-', 'underscore': '_'}.get(s['org_sep'], ' ')  # redline-fix88
+    return {'res': res, 'codecs': codecs, 'hdr': s['org_hdr_name'], 'bitrate': s['org_bitrate_pct'], 'sep': sep, 'audio': bool(s['org_audio'])}
+
+def org_plan(r):
+    s = load_settings()
+    root = lib_root(s).rstrip('/')
+    items = r.get('items')
+    if not isinstance(items, list) or not 1 <= len(items) <= 12:
+        raise ValueError('bad list')
+    name = org_clean(r.get('name'), 150)
+    if not name:
+        raise ValueError('type the name the files should get, for example Title (Year)')
+    with LIB_LOCK:
+        cache = read_json(LIBRARY, {})
+    busy = lib_busy()
+    keep, drop, seen, meta = [], [], set(), {}  # redline-fix80
+    for it in items:
+        p = safe(str((it or {}).get('path', '')), s)
+        if not p.startswith(root + '/'):
+            raise ValueError('only files in the library folder can be organized here')
+        if p in seen:
+            raise ValueError('the same file is listed twice')
+        seen.add(p)
+        if p not in cache or not os.path.isfile(p):
+            raise ValueError('a file is not in the Library, press Scan library first')
+        if p in busy:
+            raise ValueError('a queued or running job is using one of these files')
+        meta[p] = it
+        (keep if it.get('keep') else drop).append((p, org_clean(it.get('label'), 60)))  # redline-fix93
+    if not keep:
+        raise ValueError('keep at least one file')
+    kin = set()
+    for p, _ in keep:
+        st = os.stat(p)
+        kin.add((st.st_dev, st.st_ino))
+    for p, _ in drop:
+        st = os.stat(p)
+        if (st.st_dev, st.st_ino) in kin:
+            raise ValueError('a file to delete is the same file as one you keep (a hard link), nothing was changed')
+    # redline-fix81: every kept file has its own destination, where is stay or move
+
+    def rel_dir(rel, movie):
+        rel = str(rel or '').strip().strip('/')
+        if not rel:
+            raise ValueError('type the folder to move the file to, or choose to leave it where it is')
+        if ('/' + rel + '/').startswith(root + '/'):
+            raise ValueError('type only the part after the library folder (%s)' % root)
+        parts = rel.split('/')
+        if len(rel) > 400 or any(x in ('', '.', '..') or re.search(r'[\x00-\x1f]', x) for x in parts):
+            raise ValueError('the folder is not valid')
+        td = safe(os.path.join(root, rel), s)
+        if movie and os.path.basename(td) != name:
+            td = os.path.join(td, name)
+        if not td.startswith(root + '/'):
+            raise ValueError('the folder must be inside the library folder')
+        return td
+    tds = {}
+    for p, _ in keep:
+        it = meta[p]
+        tds[p] = rel_dir(it.get('dest'), it.get('movie', True) is not False) if it.get('where') == 'move' else os.path.dirname(p)
+    tdirs = sorted(set(tds.values()))
+    for td in tdirs:
+        if os.path.exists(td) and not os.path.isdir(td):
+            raise ValueError('a file with the folder name already exists')
+    uselabel = r.get('use_label', True) is not False  # redline-fix81: a tag is used when given, also for one kept file
+    tpl = org_template(s)
+    moves, names = [], {}
+    for p, label in keep:
+        d, fn = os.path.split(p)
+        base, ext = os.path.splitext(fn)
+        em = EDITION_TAG.search(base)
+        it = meta[p]  # redline-fix88: the edition comes from the page when it sends one
+        if 'edition' in it:
+            ed = re.sub(r'[{}/\\:*?"<>|\x00-\x1f]', '', str(it.get('edition') or '')).strip()[:60]
+            et = '{edition-%s}' % ed if ed else ''
+        else:
+            et = em.group(0).strip() if em else ''
+        nb = org_render(tpl, {'name': name, 'label': label if uselabel else '', 'edition': et, 'edition_text': et[9:-1] if et else ''})
+        if not nb:
+            raise ValueError('the naming template gives an empty name, check Settings')
+        td = tds[p]
+        if (td, nb.lower()) in names:
+            raise ValueError('two files would get the same name (%s) in the same folder, change a label' % nb)
+        names[(td, nb.lower())] = p
+        moves.append((p, os.path.join(td, nb + ext)))
+        for n in org_sidecars(d, fn):
+            moves.append((os.path.join(d, n), os.path.join(td, nb + n[len(base):])))
+    moves = [(a, b) for a, b in moves if a != b]
+    dsts = [b for a, b in moves]
+    if len(set(dsts)) != len(dsts):
+        raise ValueError('two files would get the same name, change a label')
+    for a, b in moves:
+        if os.path.exists(b):
+            raise ValueError('%s already exists, nothing was changed' % os.path.basename(b))
+    can = bool(s['delete_original_enabled'])
+    deletes, stay = [], []
+    for p, _ in drop:
+        if can:
+            d, fn = os.path.split(p)
+            deletes.append((p, [os.path.join(d, n) for n in org_sidecars(d, fn)]))
+        else:
+            stay.append(p)
+    if not moves and not deletes:
+        raise ValueError('nothing to do, the files already have these names')
+    gone = set(a for a, b in moves) | set(p for p, sc in deletes) | set(x for p, sc in deletes for x in sc)
+    empty = []
+    for d in sorted(set(os.path.dirname(x) for x in gone)):
+        if d == root or d in tdirs:
+            continue
+        try:
+            left = [n for n in os.listdir(d) if os.path.join(d, n) not in gone]
+        except OSError:
+            continue
+        if not left:
+            empty.append(d)
+    rl = lambda p: os.path.relpath(p, root)
+    pub = {'dest': rl(tdirs[0]), 'new_dir': not os.path.isdir(tdirs[0]), 'dirs': [{'path': rl(x), 'new': not os.path.isdir(x)} for x in tdirs], 'moves': [{'from': rl(a), 'to': rl(b)} for a, b in moves],
+           'delete': [rl(x) for p, sc in deletes for x in [p] + sc], 'stay': [rl(p) for p in stay], 'empty': [rl(d) for d in empty],
+           'cross': org_cross(moves)[0], 'cross_bytes': org_cross(moves)[1],
+           'verify': bool(load_settings().get('org_verify'))}  # redline-fix92
+    return pub, {'tdirs': tdirs, 'moves': moves, 'deletes': deletes, 'keep0': keep[0][0], 'keeps': [p for p, _ in keep], 'name': name, 'root': root}  # redline-fix85
+
+ORG_SAME = {}  # redline-fix80: background full compares of two files
+
+def org_same_quick(a, b):
+    sa, sb = os.stat(a), os.stat(b)
+    if sa.st_dev == sb.st_dev and sa.st_ino == sb.st_ino:
+        return {'link': True, 'size': True, 'sample': True}
+    if sa.st_size != sb.st_size:
+        return {'link': False, 'size': False, 'sample': False}
+    n, blk = sa.st_size, 1048576
+    offs = [0] if n <= 3 * blk else [0, (n - blk) // 2, n - blk]
+    ln = n if n <= 3 * blk else blk
+    ok = True
+    with open(a, 'rb') as fa, open(b, 'rb') as fb:
+        for o in offs:
+            fa.seek(o)
+            fb.seek(o)
+            if fa.read(ln) != fb.read(ln):
+                ok = False
+                break
+    return {'link': False, 'size': True, 'sample': ok}
+
+def org_full(key, a, b):
+    st = ORG_SAME[key]
+    try:
+        done = 0
+        with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            while True:
+                x, y = fa.read(8388608), fb.read(8388608)
+                if x != y:
+                    st['state'] = 'different'
+                    return
+                if not x:
+                    break
+                done += len(x)
+                st['done'] = done
+        st['state'] = 'same'
+    except OSError as e:
+        st['state'] = 'error'
+        st['error'] = str(e)
+
+def org_same(r):  # the first file against each of the others: same file, same size, same sampled data, and optionally a full compare
+    s = load_settings()
+    root = lib_root(s).rstrip('/')
+    paths = r.get('paths')
+    if not isinstance(paths, list) or not 2 <= len(paths) <= 12:
+        raise ValueError('bad list')
+    ps = []
+    for x in paths:
+        p = safe(str(x or ''), s)
+        if not p.startswith(root + '/') or not os.path.isfile(p):
+            raise ValueError('a file is not in the library folder')
+        ps.append(p)
+    out = []
+    for p in ps[1:]:
+        q = org_same_quick(ps[0], p)
+        sa, sb = os.stat(ps[0]), os.stat(p)
+        key = '%s|%d|%d|%s|%d|%d' % (ps[0], sa.st_size, sa.st_mtime_ns, p, sb.st_size, sb.st_mtime_ns)
+        if r.get('full') and q['size'] and q['sample'] and not q['link'] and key not in ORG_SAME:
+            if len(ORG_SAME) > 40:
+                for k in [k for k, v in ORG_SAME.items() if v['state'] != 'running']:
+                    del ORG_SAME[k]
+            ORG_SAME[key] = {'state': 'running', 'done': 0, 'total': sa.st_size}
+            threading.Thread(target=org_full, args=(key, ps[0], p), daemon=True).start()
+        q['full'] = dict(ORG_SAME[key]) if r.get('full') and key in ORG_SAME else None
+        out.append(q)
+    return {'results': out}
+
+def org_dirs(r):  # redline-fix76: the folders inside one folder of the library, for the folder picker
+    s = load_settings()
+    root = lib_root(s).rstrip('/')
+    rel = str(r.get('path') or '').strip().strip('/')
+    if rel and any(x in ('', '.', '..') or re.search(r'[\x00-\x1f]', x) for x in rel.split('/')):
+        raise ValueError('the folder is not valid')
+    d = safe(os.path.join(root, rel), s) if rel else root
+    if d != root and not d.startswith(root + '/'):
+        raise ValueError('the folder must be inside the library folder')
+    if not os.path.isdir(d):
+        raise ValueError('that folder does not exist')
+    names = sorted((n for n in os.listdir(d) if not n.startswith('.') and os.path.isdir(os.path.join(d, n))), key=str.lower)
+    return {'path': '' if d == root else os.path.relpath(d, root), 'dirs': names[:500], 'more': len(names) > 500}
+
+def org_preview(r):
+    return org_plan(r)[0]
+
+def org_apply(r):
+    with ORG_LOCK:
+        pub, pl = org_plan(r)
+        moves = pl['moves']
+        made, chain = [], []
+        for td in pl['tdirs']:
+            d = td
+            while not os.path.isdir(d) and d not in chain:
+                chain.append(d)
+                d = os.path.dirname(d)
+        try:
+            for d in sorted(chain, key=len):
+                os.mkdir(d)
+                made.append(d)
+        except OSError as e:
+            for d in reversed(made):
+                try:
+                    os.rmdir(d)
+                except OSError:
+                    pass
+            raise ValueError('could not create the folder: %s' % e)
+        done = []
+        cn, cb = org_cross(moves)  # redline-fix92
+        ver = bool(ORG_JOB.get('verify')) and cn > 0
+        ORG_JOB.update(bytes=0, total=cb * (2 if ver else 1), steps=2 if ver else 1, done=[], name=pl.get('name') or '', persist=cn > 0)
+        org_jsave()
+        try:
+            for a, b in moves:
+                org_mv(a, b, ver)
+                done.append((a, b))
+                org_note(a, b)
+        except OSError as e:
+            ORG_JOB.update(cancelled=bool(ORG_JOB.get('cancel')), cancel=False)  # redline-fix95
+            for a, b in reversed(done):
+                try:
+                    org_mv(b, a)
+                except OSError:
+                    pass
+            for d in reversed(made):
+                try:
+                    os.rmdir(d)
+                except OSError:
+                    pass
+            raise ValueError('Cancelled. Anything already moved was put back.' if ORG_JOB.get('cancelled') else 'could not move: %s' % e)
+        refs_repath(moves)
+        mv = dict(moves)
+        newkeep = mv.get(pl['keep0'], pl['keep0'])
+        dk = None  # redline-fix85: several kept versions stop showing as a duplicate group
+        if len(pl['keeps']) > 1:
+            dk = sorted(set(mv.get(p, p) for p in pl['keeps']))
+            cur = read_json(DUPKEEP, [])
+            if dk not in cur:
+                cur.append(dk)
+            write_json(DUPKEEP, cur[-5000:])
+        deleted, errs = [], []
+        for p, sc in pl['deletes']:
+            try:
+                lib_delete(p, newkeep)
+            except Exception as e:
+                errs.append('%s: %s' % (os.path.basename(p), e))
+                continue
+            deleted.append(os.path.relpath(p, pl['root']))
+            for x in sc:
+                try:
+                    os.remove(x)
+                    deleted.append(os.path.relpath(x, pl['root']))
+                except OSError:
+                    pass
+        lg = read_json(ORGLOG, [])
+        lg.append({'id': int(time.time() * 1000), 'ts': time.time(), 'name': pl['name'], 'moves': [[a, b] for a, b in moves],
+                   'made': made, 'deleted': deleted, 'dupkeep': dk})
+        write_json(ORGLOG, lg[-20:])
+        try:  # redline-fix91: remember where the kept files went, never which files were kept or their names
+            ks = [it for it in (r.get('items') or []) if isinstance(it, dict) and it.get('keep')]
+            pf = []
+            for it in ks[:12]:
+                mv = it.get('where') == 'move'
+                pf.append({'where': 'move' if mv else 'stay', 'dest': str(it.get('dest') or '').strip().strip('/')[:300] if mv else '', 'movie': it.get('movie', True) is not False})
+            allp = read_json(ORGPREF, {})
+            if not isinstance(allp, dict):
+                allp = {}
+            allp[pl['root']] = pf
+            write_json(ORGPREF, allp)
+        except Exception:
+            pass
+        empty = []
+        for d in sorted(set(os.path.dirname(a) for a, b in moves) | set(os.path.dirname(p) for p, sc in pl['deletes'])):
+            if d != pl['root'] and d not in pl['tdirs']:
+                try:
+                    if not os.listdir(d):
+                        empty.append(os.path.relpath(d, pl['root']))
+                except OSError:
+                    pass
+        return {'ok': True, 'dest': pub['dest'], 'dirs': pub['dirs'], 'moves': pub['moves'], 'deleted': deleted, 'errors': errs, 'empty': empty}  # redline-fix81
+
+def org_undo():
+    with ORG_LOCK:
+        lg = read_json(ORGLOG, [])
+        if not lg:
+            raise ValueError('nothing to undo')
+        b = lg[-1]
+        moves = [(x[0], x[1]) for x in b.get('moves') or []]
+        busy = lib_busy()
+        for a, c in moves:
+            if not os.path.exists(c):
+                raise ValueError('%s is no longer there, nothing was undone' % os.path.basename(c))
+            if os.path.exists(a):
+                raise ValueError('%s already exists, nothing was undone' % os.path.basename(a))
+            if c in busy:
+                raise ValueError('a queued or running job is using one of these files')
+        done = []
+        cn, cb = org_cross([(c, a) for a, c in moves])  # redline-fix92
+        ver = bool(ORG_JOB.get('verify')) and cn > 0
+        ORG_JOB.update(bytes=0, total=cb * (2 if ver else 1), steps=2 if ver else 1, done=[], name='', persist=cn > 0)
+        org_jsave()
+        try:
+            for a, c in reversed(moves):
+                os.makedirs(os.path.dirname(a), exist_ok=True)
+                org_mv(c, a, ver)
+                done.append((a, c))
+                org_note(c, a)
+        except OSError as e:
+            ORG_JOB.update(cancelled=bool(ORG_JOB.get('cancel')), cancel=False)  # redline-fix95
+            for a, c in reversed(done):
+                try:
+                    org_mv(a, c)
+                except OSError:
+                    pass
+            raise ValueError('Cancelled. Anything already put back was moved to where it was before.' if ORG_JOB.get('cancelled') else 'could not move back: %s' % e)
+        refs_repath([(c, a) for a, c in moves])
+        for d in reversed(b.get('made') or []):
+            try:
+                os.rmdir(d)
+            except OSError:
+                pass
+        dk = b.get('dupkeep')  # redline-fix85
+        if dk:
+            write_json(DUPKEEP, [x for x in read_json(DUPKEEP, []) if x != dk])
+        lg.pop()
+        write_json(ORGLOG, lg)
+        return {'ok': True, 'restored': len(moves), 'deleted': len(b.get('deleted') or [])}
 
 def disc_list(plain=False):  # redline-fix44: every disc (ISO, VIDEO_TS, BDMV) under the library folder, and whether a video file sits next to it
     s = load_settings()
@@ -1566,9 +2237,46 @@ TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable
 def cmp_drop(jid=None):
     shutil.rmtree(os.path.join(CMP_DIR, jid) if jid else CMP_DIR, ignore_errors=True)
 
+DUPCMP = os.path.join(STATE, 'dupcmp.json')  # redline-fix72: pairs of files from a duplicate group opened in Compare
+DUPCMP_LOCK = threading.Lock()
+
+def dup_cmp_get(jid):
+    if not str(jid).startswith('dup'):
+        return None
+    return (read_json(DUPCMP, {}) or {}).get(jid)
+
+def dup_cmp_open(a, b):
+    s = load_settings()
+    a, b = safe(str(a), s), safe(str(b), s)
+    root = lib_root(s).rstrip('/') + '/'
+    if not a.startswith(root) or not b.startswith(root):
+        raise ValueError('only files in the library folder can be compared here')
+    if a == b:
+        raise ValueError('pick two different files')
+    if not os.path.isfile(a) or not os.path.isfile(b):
+        raise ValueError('a file is missing, press Scan library')
+    x, y = os.stat(a), os.stat(b)
+    if (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino):
+        raise ValueError('both names are the same file')
+    jid = 'dup' + hashlib.sha1((a + '\0' + b).encode('utf-8')).hexdigest()[:14]
+    with DUPCMP_LOCK:
+        reg = read_json(DUPCMP, {}) or {}
+        reg[jid] = {'a': a, 'b': b, 't': time.time()}
+        for k in sorted(reg, key=lambda k: reg[k].get('t', 0))[:max(0, len(reg) - 60)]:
+            reg.pop(k, None)
+        write_json(DUPCMP, reg)
+    return {'id': jid}
+
 def cmp_entry(jid):
     if not valid_id(jid):
         raise ValueError('bad job id')
+    dp = dup_cmp_get(jid)
+    if dp:
+        s = load_settings()
+        a, b = safe(dp['a'], s), safe(dp['b'], s)
+        if not os.path.isfile(a) or not os.path.isfile(b):
+            raise ValueError('one of the two files is missing or was renamed, close this and scan the library again')
+        return {'id': jid, 'in': a, 'out': b, 'result': 'ok', 'mode': 'dup', 'verified': False, 'disc': None}, a, b
     for e in history():
         if e.get('id') == jid:
             break
@@ -1577,13 +2285,29 @@ def cmp_entry(jid):
     if e.get('result') != 'ok' or e.get('original_deleted') or e.get('out_deleted'):
         raise ValueError('both the original and the new copy are needed to compare')
     s = load_settings()
+    if e.get('disc'):  # redline-fix67: a disc job is compared with the disc title it was made from
+        if e.get('mode') != 'encode':
+            raise ValueError('a copy to MKV looks the same as the disc, so there is nothing to compare')
+        out = safe(e['out'], s)
+        if not os.path.isfile(out):
+            raise ValueError('the new copy is missing')
+        pre, dsrc, p, n = disc_args(e['in'], (e['disc'] or {}).get('title'))
+        return e, dsrc, out
     src, out = safe(e['in'], s), safe(e['out'], s)
     if not os.path.isfile(src) or not os.path.isfile(out):
         raise ValueError('the original or the new copy is missing')
     return e, src, out
 
-def cmp_video(path):
-    d = ffprobe(path)
+def cmp_pre(e):  # redline-fix67: input options for a disc title, none for a file
+    return disc_args(e['in'], (e['disc'] or {}).get('title'))[0] if e.get('disc') else []
+
+def cmp_dur(e):  # redline-fix67: length of a disc title from the saved job when ffprobe gives none
+    if not e.get('disc'):
+        return 0
+    return (read_json(os.path.join(QUEUE, 'done', str(e.get('id')) + '.json'), {}) or {}).get('src_duration') or 0
+
+def cmp_video(path, pre=(), dur0=0):
+    d = ffprobe(path, pre=pre)
     v = next((x for x in d.get('streams', []) if x.get('codec_type') == 'video' and not x.get('disposition', {}).get('attached_pic')), None)
     if not v:
         raise ValueError('no video stream in ' + os.path.basename(path))
@@ -1592,20 +2316,76 @@ def cmp_video(path):
         fps = float(n) / float(m)
     except (ValueError, ZeroDivisionError):
         fps = 0
-    return {'dur': float(d.get('format', {}).get('duration') or 0), 'fps': fps or 24.0,
+    return {'dur': float(d.get('format', {}).get('duration') or 0) or float(dur0 or 0), 'fps': fps or 24.0,
             'hdr': v.get('color_transfer') in ('smpte2084', 'arib-std-b67'),
             'deep': '10' in (v.get('pix_fmt') or '') or '12' in (v.get('pix_fmt') or ''),
             'w': v.get('width') or 0, 'h': v.get('height') or 0}
 
+GEO_CACHE = {}  # redline-fix73: how to crop the two pictures so they line up
+CROP_SAMPLES = (0.2, 0.5, 0.8)
+
+def crop_arg(c):
+    return 'crop=%d:%d:%d:%d' % (c[2], c[3], c[0], c[1])
+
+def cmp_crop(path, pre, dur, w, h):
+    # the active picture (x, y, w, h): cropdetect on a few frames, the largest box seen, so a dark scene cannot cut into the picture
+    box = None
+    for f in (CROP_SAMPLES if dur else (0,)):
+        cmd = ['nice', '-n', '10', 'ffmpeg', '-hide_banner', '-nostdin', '-ss', '%.1f' % (dur * f)] + list(pre) + ['-i', path, '-map', '0:v:0',
+               '-frames:v', '12', '-vf', 'cropdetect=limit=0.1:round=2:reset=0', '-f', 'null', '-']  # redline-fix74: a fraction scales with the bit depth, a whole number is read as 8-bit only
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            continue
+        m = re.findall(r'crop=(\d+):(\d+):(\d+):(\d+)', r.stderr or '')
+        if not m:
+            continue
+        cw, ch, cx, cy = [int(x) for x in m[-1]]
+        b = [cx, cy, cx + cw, cy + ch]
+        box = b if box is None else [min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3])]
+    if not box:
+        return (0, 0, w, h)
+    return (box[0], box[1], box[2] - box[0], box[3] - box[1])
+
+def cmp_geo(e, src, out):
+    # (crop for the original side, crop for the new side), each (x, y, w, h) or None. Only when the pictures do not line up as they are.
+    pre = cmp_pre(e)
+    try:
+        key = (src, out, tuple(pre), os.path.getmtime(out), 0 if pre else os.path.getmtime(src))
+    except OSError:
+        return None, None
+    if key in GEO_CACHE:
+        return GEO_CACHE[key]
+    res = (None, None)
+    try:
+        a, b = cmp_video(src, pre, cmp_dur(e)), cmp_video(out)
+        if a['w'] and a['h'] and b['w'] and b['h']:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(2) as ex:
+                fa = ex.submit(cmp_crop, src, pre, a['dur'], a['w'], a['h'])
+                fb = ex.submit(cmp_crop, out, [], b['dur'], b['w'], b['h'])
+                ca, cb = fa.result(), fb.result()
+            frac = lambda c, w, h: (c[0] / w, c[1] / h, (c[0] + c[2]) / w, (c[1] + c[3]) / h)
+            asp = (a['w'] / a['h']) / (b['w'] / b['h'])
+            need = abs(asp - 1) > 0.02 or any(abs(x - y) > 0.015 for x, y in zip(frac(ca, a['w'], a['h']), frac(cb, b['w'], b['h'])))
+            if need:
+                bars = lambda c, w, h: c[2] * c[3] < 0.99 * w * h
+                res = (ca if bars(ca, a['w'], a['h']) else None, cb if bars(cb, b['w'], b['h']) else None)
+    except Exception:
+        res = (None, None)
+    GEO_CACHE[key] = res
+    return res
+
 def cmp_info(jid):
     e, src, out = cmp_entry(jid)
-    a, b = cmp_video(src), cmp_video(out)
+    a, b = cmp_video(src, cmp_pre(e), cmp_dur(e)), cmp_video(out)
+    ca, cb = cmp_geo(e, src, out)
     dur = min(a['dur'], b['dur']) or a['dur']
     spots = [round(dur * (0.05 + 0.9 * (i + 0.5) / 6), 3) for i in range(6)]
-    cached = read_json(os.path.join(CMP_DIR, jid, 'ssim.json'), {})
-    return {'id': jid, 'in': src, 'out': out, 'duration': dur, 'fps': a['fps'], 'spots': spots,
-            'hdr': a['hdr'] or b['hdr'], 'size': [a['w'], a['h']], 'ssim': cached,
-            'verified': bool(e.get('verified')), 'delete_enabled': load_settings()['delete_original_enabled']}
+    cached = read_json(os.path.join(CMP_DIR, jid, 'ssimc.json' if (ca or cb) else 'ssim.json'), {})
+    return {'id': jid, 'in': e['in'] if e.get('disc') else src, 'out': out, 'duration': dur, 'fps': a['fps'], 'spots': spots,
+            'hdr': a['hdr'] or b['hdr'], 'size': [ca[2], ca[3]] if ca else [a['w'], a['h']], 'crop': [bool(ca), bool(cb)], 'ssim': cached, 'disc': bool(e.get('disc')), 'durs': [round(a['dur'], 1), round(b['dur'], 1)],
+            'verified': bool(e.get('verified')), 'dup': e.get('mode') == 'dup', 'delete_enabled': load_settings()['delete_original_enabled'] and not e.get('disc') and e.get('mode') != 'dup'}
 
 def cmp_time(t, dur):
     try:
@@ -1617,15 +2397,19 @@ def cmp_time(t, dur):
 def cmp_frame(jid, which, t):
     e, src, out = cmp_entry(jid)
     path = src if which == 'o' else out
-    info = cmp_video(path)
+    pre = cmp_pre(e) if which == 'o' else []
+    info = cmp_video(path, pre, cmp_dur(e) if which == 'o' else 0)
     t = cmp_time(t, info['dur'])
     d = os.path.join(CMP_DIR, jid)
-    f = os.path.join(d, '%s-%d.jpg' % ('o' if which == 'o' else 'n', round(t * 1000)))
+    ca, cb = cmp_geo(e, src, out)  # redline-fix73
+    cr = ca if which == 'o' else cb
+    f = os.path.join(d, '%s-%d%s.jpg' % ('o' if which == 'o' else 'n', round(t * 1000), 'c' if cr else ''))
     if not os.path.isfile(f):
         os.makedirs(d, exist_ok=True)
-        cmd = ['ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', '%.3f' % t, '-i', path, '-map', '0:v:0', '-frames:v', '1']
-        if info['hdr']:
-            cmd += ['-vf', TONEMAP]
+        cmd = ['ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', '%.3f' % t] + pre + ['-i', path, '-map', '0:v:0', '-frames:v', '1']
+        vfs = (['yadif=deint=interlaced'] if (e.get('disc') and which == 'o') else []) + ([crop_arg(cr)] if cr else []) + ([TONEMAP] if info['hdr'] else [])
+        if vfs:
+            cmd += ['-vf', ','.join(vfs)]
         cmd += ['-c:v', 'mjpeg', '-q:v', '1', '-qmin', '1', '-f', 'image2', f + '.tmp']
         with CMP_LOCK:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -1636,19 +2420,105 @@ def cmp_frame(jid, which, t):
     with open(f, 'rb') as fh:
         return fh.read()
 
+CLIP_LOCK = threading.Lock()  # redline-fix68
+CLIP_KEEP = 8
+
+def cmp_clip(jid, side, t, length):
+    # redline-fix68: a short browser-friendly clip of one side (video without sound, plus every audio track as its own file)
+    e, src, out = cmp_entry(jid)
+    if side not in ('o', 'n'):
+        raise ValueError('bad side')
+    try:
+        t = max(0.0, float(t))
+        length = min(60.0, max(5.0, float(length)))
+    except (TypeError, ValueError):
+        raise ValueError('bad time or length')
+    if not clip_encoder():
+        raise ValueError('this ffmpeg has no H.264 encoder (libx264), so clips cannot be made')
+    path = src if side == 'o' else out
+    pre = cmp_pre(e) if side == 'o' else []
+    info = probe(path, pre=pre)
+    dur = info['duration'] or (cmp_dur(e) if side == 'o' else 0)
+    if dur:
+        t = min(t, max(0.0, dur - length))
+    v = next((s for s in info['streams'] if s['type'] == 'video'), None)
+    if not v:
+        raise ValueError('no video stream found')
+    auds = [s for s in info['streams'] if s['type'] == 'audio'][:8]
+    base = os.path.join(CMP_DIR, jid)
+    ca, cb = cmp_geo(e, src, out)  # redline-fix73: bars cropped when the two pictures do not line up
+    cr = ca if side == 'o' else cb
+    name = 'clip-%s-%d-%d%s' % (side, round(t * 1000), round(length), 'c' if cr else '')
+    d = os.path.join(base, name)
+    m = read_json(os.path.join(d, 'meta.json'), None)
+    if m:
+        return m
+    try:
+        old = sorted([x for x in os.listdir(base) if x.startswith('clip-')], key=lambda x: os.path.getmtime(os.path.join(base, x)))
+    except OSError:
+        old = []
+    for x in old[:max(0, len(old) - CLIP_KEEP + 1)]:
+        shutil.rmtree(os.path.join(base, x), ignore_errors=True)
+    tmp = d + '.tmp'
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, exist_ok=True)
+    hdr = v.get('transfer') in ('smpte2084', 'arib-std-b67')
+    vf = ','.join(['yadif=deint=interlaced'] + ([crop_arg(cr)] if cr else []) + ["scale=-2:'min(720,ih)'"] + ([TONEMAP] if hdr else []))
+    L = '%.3f' % length
+    cmd = ['nice', '-n', '10', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', '%.3f' % t] + list(pre) + ['-i', path,
+           '-map', '0:v:%d' % 0, '-t', L, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-an',
+           '-movflags', '+faststart', os.path.join(tmp, 'v.mp4')]
+    for k, s in enumerate(auds):
+        cmd += ['-map', '0:%d' % s['index'], '-t', L, '-vn', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', os.path.join(tmp, 'a%d.m4a' % k)]
+    with CLIP_LOCK:
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise ValueError('making the clip took too long')
+    if r.returncode or not os.path.isfile(os.path.join(tmp, 'v.mp4')):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise ValueError('could not make a clip here: ' + ffmpeg_err(r))
+    try:
+        n1, n2 = (v.get('fps') or '0/1').split('/')
+        fps = float(n1) / float(n2)
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+    url = lambda f: 'compare_clip_file?id=%s&f=%s/%s' % (jid, name, f)
+    m = {'side': side, 't': round(t, 3), 'length': length, 'duration': dur, 'fps': round(fps, 3), 'w': cr[2] if cr else v.get('width'), 'h': cr[3] if cr else v.get('height'),
+         'video': url('v.mp4'),
+         'audio': [dict({x: s.get(x) for x in ('lang', 'title', 'codec', 'profile', 'channels', 'layout', 'default', 'comment')}, file=url('a%d.m4a' % k))
+                   for k, s in enumerate(auds) if os.path.isfile(os.path.join(tmp, 'a%d.m4a' % k))]}
+    write_json(os.path.join(tmp, 'meta.json'), m)
+    shutil.rmtree(d, ignore_errors=True)
+    os.replace(tmp, d)
+    return m
+
+def clip_path(jid, f):  # redline-fix68
+    if not valid_id(jid) or not re.match(r'^clip-[on]-\d+-\d+c?/(v\.mp4|a[0-7]\.m4a)$', f or ''):
+        raise ValueError('bad clip file')
+    p = os.path.join(CMP_DIR, jid, f)
+    if not os.path.isfile(p):
+        raise ValueError('that clip is gone, make it again')
+    return p
+
 def cmp_ssim(jid, t):
     e, src, out = cmp_entry(jid)
-    a, b = cmp_video(src), cmp_video(out)
+    a, b = cmp_video(src, cmp_pre(e), cmp_dur(e)), cmp_video(out)
     t = cmp_time(t, min(a['dur'], b['dur']) or a['dur'])
     key = str(round(t * 1000))
-    sf = os.path.join(CMP_DIR, jid, 'ssim.json')
+    ca, cb = cmp_geo(e, src, out)  # redline-fix73
+    sf = os.path.join(CMP_DIR, jid, 'ssimc.json' if (ca or cb) else 'ssim.json')
     cached = read_json(sf, {})
     if key in cached:
         return {'t': t, 'ssim': cached[key]}
     fmt = 'yuv420p10le' if a['deep'] or b['deep'] else 'yuv420p'
-    sc = 'scale=%d:%d:flags=bicubic,' % (a['w'], a['h']) if (a['w'], a['h']) != (b['w'], b['h']) else ''
-    cmd = ['ffmpeg', '-hide_banner', '-nostats', '-nostdin', '-ss', '%.3f' % t, '-i', src, '-ss', '%.3f' % t, '-i', out,
-           '-filter_complex', '[0:v:0]format=%s,setpts=PTS-STARTPTS[a];[1:v:0]%sformat=%s,setpts=PTS-STARTPTS[b];[a][b]ssim' % (fmt, sc, fmt),
+    sa, sb = (ca[2], ca[3]) if ca else (a['w'], a['h']), (cb[2], cb[3]) if cb else (b['w'], b['h'])
+    sc = 'scale=%d:%d:flags=bicubic,' % sa if sa != sb else ''
+    ya = ('yadif=deint=interlaced,' if e.get('disc') else '') + (crop_arg(ca) + ',' if ca else '')
+    yb = crop_arg(cb) + ',' if cb else ''
+    cmd = ['ffmpeg', '-hide_banner', '-nostats', '-nostdin', '-ss', '%.3f' % t] + cmp_pre(e) + ['-i', src, '-ss', '%.3f' % t, '-i', out,
+           '-filter_complex', '[0:v:0]%sformat=%s,setpts=PTS-STARTPTS[a];[1:v:0]%sformat=%s,setpts=PTS-STARTPTS[b];[a][b]ssim' % (ya, fmt, yb + sc, fmt),
            '-frames:v', '1', '-f', 'null', '-']
     with CMP_LOCK:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -1829,7 +2699,8 @@ def settings_info():
             'ffprobe': bool(shutil.which('ffprobe')), 'mkvpropedit': bool(shutil.which('mkvpropedit')),
             'device_in_use': dev, 'device_ok': bool(dev) and os.path.exists(dev),
             'device_name': gpu_name(dev), 'device_names': {d: gpu_name(d) for d in vaapi_devices()},
-            'apprise': bool(shutil.which('apprise'))}
+            'apprise': bool(shutil.which('apprise')), 'org_presets': org_presets(),
+            'org_defaults': {'org_res': DEFAULTS['org_res'], 'org_codecs': DEFAULTS['org_codecs']}}  # redline-fix79
 
 # redline-subs: find subtitles on OpenSubtitles, check their timing with ffsubsync, then save them next to the film or add them to a job
 import hashlib, struct, urllib.request, urllib.error
@@ -2966,7 +3837,7 @@ def disc_add(r):
             raise ValueError('pick a bitrate')
         if not 1 <= mb <= 80:
             raise ValueError('bitrate out of range')
-        pre = pre + ['-vaapi_device', '@VAAPI@']
+        pre = pre + ['-reinit_filter', '0', '-vaapi_device', '@VAAPI@']  # redline-fix69: keep the filter graph when the DVD changes its color tags after the first frames
         args += ['-vf', 'yadif=deint=interlaced,format=nv12,hwupload', '-c:v', 'hevc_vaapi', '-profile:v', 'main', '-rc_mode', 'VBR',
                  '-b:v', '%dM' % mb, '-maxrate', '%dM' % int(mb * 1.6), '-bufsize', '%dM' % (mb * 2), '-c:a', 'copy', '-c:s', 'copy']
     else:
@@ -3317,6 +4188,44 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_ranged(self, p, ctype):  # redline-fix68: a file with Range support, so a browser can seek in a clip
+        size = os.path.getsize(p)
+        m = re.match(r'bytes=(\d*)-(\d*)$', (self.headers.get('Range') or '').strip())
+        a, b, code = 0, size - 1, 200
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a = int(m.group(1))
+                b = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                a, b = max(0, size - int(m.group(2))), size - 1
+            if a > b or a >= size:
+                self.send_response(416)
+                self.send_header('Content-Range', 'bytes */%d' % size)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            code = 206
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Cache-Control', 'private, max-age=600')
+        self.send_header('Content-Length', str(b - a + 1))
+        if code == 206:
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+        self.end_headers()
+        try:
+            with open(p, 'rb') as fh:
+                fh.seek(a)
+                left = b - a + 1
+                while left > 0:
+                    chunk = fh.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def blocked(self):
         try:
             ok = client_ok(self.client_address[0])
@@ -3386,6 +4295,10 @@ class H(BaseHTTPRequestHandler):
                 self.send(200, cmp_frame(q('id'), q('w'), q('t')), 'image/jpeg')
             elif u.path == '/compare_ssim':
                 self.send(200, cmp_ssim(q('id'), q('t')))
+            elif u.path == '/compare_clip':  # redline-fix68
+                self.send(200, cmp_clip(q('id'), q('w'), q('t'), q('len')))
+            elif u.path == '/compare_clip_file':
+                self.send_ranged(clip_path(q('id'), q('f')), 'audio/mp4' if (q('f') or '').endswith('.m4a') else 'video/mp4')
             elif u.path == '/bulk_originals':
                 self.send(200, bulk_list())
             elif u.path == '/subs_search':
@@ -3437,7 +4350,16 @@ class H(BaseHTTPRequestHandler):
                 '/dup_ids': lambda: dup_ids(r.get('paths')),
                 '/dup_keep': lambda: dup_keep(r.get('paths')),
                 '/dup_keep_reset': dup_keep_reset,
+                '/dup_cmp_open': lambda: dup_cmp_open(r.get('a', ''), r.get('b', '')),
                 '/lib_rename': lambda: lib_rename(r.get('path', ''), r.get('edition', '')),
+                '/org_plan': lambda: org_preview(r),  # redline-fix75
+                '/org_apply': lambda: org_start('apply', r),
+                '/org_dirs': lambda: org_dirs(r),  # redline-fix76
+                '/org_same': lambda: org_same(r),  # redline-fix80
+                '/org_undo': lambda: org_start('undo', None),
+                '/org_job': org_job,
+                '/org_cancel': org_cancel,
+                '/org_recover': lambda: org_recover(r),
                 '/settings': lambda: save_settings_from(r, self.client_address[0]),
                 '/scan': scan_start,
                 '/scan_stop': scan_stop,
@@ -3464,6 +4386,7 @@ if __name__ == '__main__':
         threading.Thread(target=requeue_worker, daemon=True).start()
     threading.Thread(target=machine_watch, daemon=True).start()
     threading.Thread(target=tot_watch, daemon=True).start()
+    org_boot()  # redline-fix92
     LISTEN = check_listen(os.environ.get('REDLINE_LISTEN') or load_settings()['listen_address'])
     class Srv(ThreadingHTTPServer):
         address_family = socket.AF_INET6 if ':' in LISTEN else socket.AF_INET

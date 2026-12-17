@@ -28,6 +28,15 @@ DEFAULTS = {
     'target_1080': 8,
     'target_720': 5,
     'target_480': 0,  # redline-fix63: SD target in Mb/s, 0 keeps SD video as it is
+    'org_preset': 'plex',  # redline-fix78: naming and organizing
+    'org_template': '{name}[ - {label}][ {edition}]',
+    'org_res': '2160p,3000,2000\n1080p,1800,1000\n720p,1200,700\n576p,0,560\n480p,0,0',
+    'org_codecs': 'hevc=HEVC\nh264=H.264\nav1=AV1\nvp9=VP9\nmpeg2video=MPEG-2\nvc1=VC-1',
+    'org_hdr_name': 'HDR',
+    'org_sep': 'space',  # redline-fix88
+    'org_verify': False,  # redline-fix92
+    'org_audio': True,  # redline-fix93
+    'org_bitrate_pct': 20,
     'remux_factor': 1.8,
     'old_codec_factor': 1.25,
     'languages': 'eng,en',
@@ -388,6 +397,49 @@ def save_settings(new):
         out[k] = bool(new.get(k, s[k]))
     for k in ('totals_freed', 'totals_ready', 'totals_done', 'totals_time'):
         out[k] = bool(new.get(k, s[k]))
+    # redline-fix78: naming and organizing
+    pre = str(new.get('org_preset', s['org_preset'])).strip()
+    out['org_preset'] = pre if pre in ('plex', 'embyjf', 'custom') else 'plex'
+    tpl = str(new.get('org_template', s['org_template'])).strip()
+    toks = re.findall(r'\{([^{}]*)\}', tpl)
+    if (not tpl or len(tpl) > 200 or '{name}' not in tpl or any(t not in ('name', 'label', 'edition', 'edition_text') for t in toks)
+            or re.search(r'[/\\\x00-\x1f]', tpl) or not re.fullmatch(r'[^\[\]]*(\[[^\[\]]*\][^\[\]]*)*', tpl)):
+        raise ValueError('Custom template must contain {name}, may also use {label}, {edition} and {edition_text}, and square brackets cannot be nested')
+    out['org_template'] = tpl
+    rows = []
+    for ln in str(new.get('org_res', s['org_res'])).splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        p = [x.strip() for x in ln.split(',')]
+        if len(p) != 3 or not p[0] or len(p[0]) > 12 or re.search(r'[/\\\x00-\x1f]', p[0]) or not (p[1].isdigit() and p[2].isdigit()):
+            raise ValueError('Resolution names: each line is a name, a minimum width and a minimum height, for example 1080p,1800,1000')
+        rows.append('%s,%d,%d' % (p[0], int(p[1]), int(p[2])))
+    if not 1 <= len(rows) <= 12:
+        raise ValueError('Resolution names: give between 1 and 12 lines')
+    out['org_res'] = '\n'.join(rows)
+    cods = []
+    for ln in str(new.get('org_codecs', s['org_codecs'])).splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        k, _, v = ln.partition('=')
+        k, v = k.strip(), v.strip()
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,30}', k) or not v or len(v) > 20 or re.search(r'[/\\\x00-\x1f]', v):
+            raise ValueError('Codec names: each line is the codec name from the file, an equals sign, and the name to show, for example hevc=HEVC')
+        cods.append('%s=%s' % (k.lower(), v))
+    if len(cods) > 60:
+        raise ValueError('Codec names: too many lines')
+    out['org_codecs'] = '\n'.join(cods)
+    hd = str(new.get('org_hdr_name', s['org_hdr_name'])).strip()
+    if len(hd) > 12 or re.search(r'[/\\\x00-\x1f]', hd):
+        raise ValueError('HDR name must be 12 characters or fewer and cannot contain a slash')
+    out['org_hdr_name'] = hd
+    sp = str(new.get('org_sep', s['org_sep'])).strip()  # redline-fix88
+    out['org_sep'] = sp if sp in ('space', 'dot', 'dash', 'underscore') else 'space'
+    out['org_verify'] = bool(new.get('org_verify', s['org_verify']))  # redline-fix92
+    out['org_audio'] = bool(new.get('org_audio', s['org_audio']))  # redline-fix93
+    num('org_bitrate_pct', 0, 500, int)
     out['totals_view'] = 'run' if new.get('totals_view', s['totals_view']) == 'run' else 'all'
     # redline-subs: a secret left out of the request keeps its saved value
     for k in ('subs_key', 'subs_pass'):
