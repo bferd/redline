@@ -13,7 +13,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px;border-bottom:1px so
 button{background:#263040;color:#e8edf4;border:0;border-radius:4px;padding:4px 12px;cursor:pointer;font:inherit}
 button:disabled{opacity:.5;cursor:default}button.danger{background:#4a1f24;color:#ffb3b5}
 h2 button{font-size:12px;font-weight:normal}
-.icon{padding:0 6px;background:transparent}.exp{margin-right:4px}.lx>td{background:#141b24}.lx ul{margin:4px 0 8px 18px;padding:0}.icon.x{color:#e5484d}
+.icon{padding:0 6px;background:transparent}.exp{margin-right:4px}.dgh>td{background:#18212c;cursor:pointer}.dgh:hover>td{background:#1d2836}.dgm>td:first-child{padding-left:30px}.lx>td{background:#141b24}.lx ul{margin:4px 0 8px 18px;padding:0}.icon.x{color:#e5484d}
 .qrow{display:flex;align-items:center;gap:8px;padding:6px;border-radius:4px;border:1px solid transparent}
 .qrow .grip{cursor:grab;color:#4a5870;user-select:none}
 .qrow .name{flex:1;word-break:break-all}
@@ -332,17 +332,17 @@ function addDirty(){return !!P&&addState()!==ADDSNAP;}
 async function histDel(id){try{await api('hist_delete',{id});}catch(e){alert(e.message)}tick();}
 async function histClear(id,ask){if(ask&&!await orgAsk('Remove this row from the Finished list? Nothing is deleted, but you will not be able to delete the original from here.'))return;try{await api('hist_delete',{id});}catch(e){alert(e.message)}tick();}/*redline-fix14*/
 async function histRestore(id){try{await api('hist_restore',{id});lastQueue='';}catch(e){alert(e.message)}tick();}
-function ovAsk(n){return !ovDirty(n)||confirm(n=='settings'?'Close settings without saving your changes?':editing?'Close without saving changes to this queued job?':'Close without adding this file to the queue?');}
+function ovAsk(n,again){/*redline-fix99*/if(!ovDirty(n))return true;orgAsk(n=='settings'?'Close settings without saving your changes?':editing?'Close without saving changes to this queued job?':'Close without adding this file to the queue?').then(y=>{if(y)again();});return false;}
 function ovDiscard(n){if(n=='cmp'){CMP=null;return;}if(n=='bulk'){BULK=null;return;}if(n=='settings'){SDIRTY=false;loadSettings().catch(()=>{});}else if(n=='add'&&P){editing=null;P=null;$('detail').innerHTML='<span class="muted">Pick a video file on the left.</span>';}}
 function ovShow(n){const el=$(OVN[n]);el.hidden=false;document.body.classList.add('ovopen');if(n=='add')el.classList.toggle('frlib',!!LIBBACK);/*redline-fix32*/
  if(RM())el.classList.add('show');else requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('show')));
  el.dispatchEvent(new Event('toggle'));setTimeout(()=>{const sq={add:'#q',lib:'#lq'}[n],x=(sq&&matchMedia('(hover:hover)').matches&&el.querySelector(sq))||el.querySelector('.ovx');if(x&&!el.contains(document.activeElement))x.focus({preventScroll:true});},30);}/*redline-fix16*/
 function ovHide(n){const el=$(OVN[n]);el.classList.remove('show');const done=()=>{if(OV!==n)el.hidden=true;};RM()?done():setTimeout(done,230);el.dispatchEvent(new Event('toggle'));}
-function ovOpen(n){if(OV===n)return;if(n!='add')LIBBACK=false;
- if(OV){if(!ovAsk(OV))return;ovDiscard(OV);const o=OV;OV=n;$(OVN[o]).hidden=true;$(OVN[o]).classList.remove('show');$(OVN[o]).dispatchEvent(new Event('toggle'));try{history.replaceState({rlov:n},'');}catch(e){}ovShow(n);return;}
+function ovOpen(n,force){if(OV===n)return;if(n!='add')LIBBACK=false;
+ if(OV){if(!force&&!ovAsk(OV,()=>ovOpen(n,true)))return;ovDiscard(OV);const o=OV;OV=n;$(OVN[o]).hidden=true;$(OVN[o]).classList.remove('show');$(OVN[o]).dispatchEvent(new Event('toggle'));try{history.replaceState({rlov:n},'');}catch(e){}ovShow(n);return;}
  OVFROM=document.activeElement;OV=n;try{history.pushState({rlov:n},'');}catch(e){}ovShow(n);}
-function ovClose(fromPop){if(!OV)return true;const n=OV;
- if(!ovAsk(n)){if(fromPop){try{history.pushState({rlov:n},'');}catch(e){}}return false;}
+function ovClose(fromPop,force){if(!OV)return true;const n=OV;
+ if(!force&&!ovAsk(n,()=>ovClose(false,true))){if(fromPop){try{history.pushState({rlov:n},'');}catch(e){}}return false;}
  if(n=='add'&&LIBBACK){LIBBACK=false;ovDiscard(n);ovOpen('lib');return true;}
  if(n=='cmp'&&CMPBACK){CMPBACK=false;ovDiscard(n);ovOpen('dup');dupDraw();return true;}/*redline-fix72*/
  if(n=='dup'){DUPG=null;ovOpen('lib');return true;}/*redline-fix41*/
@@ -901,12 +901,17 @@ function clearPick(){editing=null;P=null;$('detail').innerHTML='<span class="mut
 const cancelEdit=clearPick;
 const vmode=()=>document.querySelector('input[name=vm]:checked').value;
 const ids=c=>[...document.querySelectorAll('.'+c+':checked')].map(x=>+x.value);
+let NNAME='',NFOLD='',NKEY='',NTOK=0,NTM=null;/*redline-fix101*/
+const nameSlim=s=>({index:s.index,type:s.type,codec:s.codec,profile:s.profile,channels:s.channels,title:s.title,width:s.width,height:s.height,dv:s.dv,transfer:s.transfer});
+async function nameRun(){if(!P||nameEdited)return;const a=ids('atrk')[0],key=P.path+'|'+vmode()+'|'+(a==null?'':a);if(key==NKEY&&$('oname').value==NNAME)return;const tok=++NTOK;let r;
+ try{r=await api('name_job',{title:baseTitle(P.path),streams:P.streams.map(nameSlim),video:vmode(),audio:a==null?null:+a});}catch(e){if(tok==NTOK&&P&&!nameEdited&&!$('oname').value)$('oname').value=baseTitle(P.path)+'.mkv';return;}
+ if(tok!=NTOK||!P||nameEdited)return;NKEY=key;NNAME=r.name+'.mkv';NFOLD=r.folder;const cl=!addDirty();$('oname').value=NNAME;if(cl)addSnap();/*redline-fix102*/}
+function nameFetch(){clearTimeout(NTM);NTM=setTimeout(nameRun,120);}
 function calc(){if(!P)return;const v=P.streams.find(s=>s.type=='video');const enc=vmode()=='encode';
  $('brow').style.display=enc?'':'none';const mb=+$('br').value;$('brv').textContent=mb;
  const size=estimate(P,vmode(),mb,ids('atrk'),ids('strk'))+lvSize();
  $('proj').textContent=gb(size);$('save').textContent=gb(Math.max(0,P.size-size));
- if(!nameEdited){const a=P.streams.find(s=>s.index==ids('atrk')[0]);const hdr=v&&v.transfer=='smpte2084'?' HDR10':'';
-  $('oname').value=[baseTitle(P.path),v?resLabel(v)+hdr:'',enc?'HEVC':codecLabel(v&&v.codec),a?audLabel(a):''].filter(Boolean).join(' ')+'.mkv';}}
+ if(!nameEdited)nameFetch();}
 function commSync(el){/*redline-fix47*/
  if(!P||!el.classList.contains('atrk'))return;
  const a=P.streams.find(s=>s.index==el.value);
@@ -915,7 +920,7 @@ function commSync(el){/*redline-fix47*/
  P.streams.filter(s=>s.type=='subtitle'&&isComm(s)&&s.lang==a.lang).forEach(s=>{const c=document.querySelector('.strk[value="'+s.index+'"]');if(c)c.checked=on;});}
 function commLeft(){if(!P)return [];
  return P.streams.filter(s=>(s.type=='audio'||s.type=='subtitle')&&isComm(s)&&isPref(s.lang)).filter(s=>{const c=document.querySelector('.'+(s.type=='audio'?'atrk':'strk')+'[value="'+s.index+'"]');return c&&!c.checked;}).map(s=>'#'+s.index+' '+langName(s.lang)+' '+s.type+(s.title?': '+s.title:''));}
-async function addJob(){if(!ids('atrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
+async function addJob(){if(!nameEdited)await nameRun();if(!ids('atrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
  const cl=commLeft();if(cl.length&&!await orgAsk('This file has commentary tracks you are not keeping:\n'+cl.join('\n')+'\n\n'+(editing?'Save':'Add')+' it anyway?'))return;
  try{const r=await api('add',{path:P.path,video:vmode(),bitrate:+$('br').value,audio:ids('atrk'),subs:ids('strk'),titles:trackTitles(),level:lvGet(),ext_subs:xsJob(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+fname(P.path);const wasEdit=editing;editing=null;P=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
@@ -1124,7 +1129,7 @@ async function openDisc(path,job){
  h+=`<h3>${tl}</h3><div class="muted" style="margin-bottom:6px">Pick the ${tl.toLowerCase()} to copy. The longest is usually the main feature.</div><div style="max-height:260px;overflow:auto"><table><tr><th></th><th>${tl}</th><th>Length</th><th>Chapters</th><th>Size</th>${d.titles.some(x=>x.audio!=null)?'<th>Tracks</th>':''}<th></th></tr>`+d.titles.map(t=>`<tr><td><input type="radio" name="dtt" value="${t.title}" aria-label="${tl} ${t.title}" onchange="discTitle(+this.value)"></td><td>${t.title}</td><td>${hms(t.duration)}</td><td>${t.chapters==null?'':t.chapters}</td><td>${t.size?gb(t.size):'?'}</td>${d.titles.some(x=>x.audio!=null)?`<td>${t.audio==null?'':t.audio+' audio, '+t.subs+' subtitle'}</td>`:''}<td>${t.title==d.main?'<span class="badge ok">Main feature</span>':''}</td></tr>`).join('')+'</table></div><div id="dtrk"></div>';
  $('detail').innerHTML=h;
  const pick=job&&job.disc?job.disc.title:d.main;const r=document.querySelector(`input[name=dtt][value="${pick}"]`);if(r)r.checked=true;await discTitle(pick,job);addSnap();}
-async function discTitle(t,job){stopTrack();DTT=t;P=null;DVM='copy';DBR=+S.target_1080||8;DTOUCH=false;const box=$('dtrk');box.innerHTML='<span class="muted">Reading '+(DQ.kind=='bluray'?'playlist ':'title ')+t+' ...</span>';
+async function discTitle(t,job){stopTrack();DTT=t;P=null;DNE=!!job;DVM='copy';DBR=+S.target_1080||8;DTOUCH=false;const box=$('dtrk');box.innerHTML='<span class="muted">Reading '+(DQ.kind=='bluray'?'playlist ':'title ')+t+' ...</span>';
  let p;try{p=await api('disc_title?path='+encodeURIComponent(DQ.path)+'&title='+t);}catch(e){if(DTT===t)box.innerHTML='<span class="bad">'+esc(e.message)+'</span>';return;}
  if(DTT!==t)return;P=p;P.size=(DQ.titles.find(x=>x.title==t)||{}).size||0;fillSizes(P);
  const A=P.streams.filter(s=>s.type=='audio'),T=P.streams.filter(s=>s.type=='subtitle'),lp=A.some(s=>/^pcm_/.test(s.codec||''));
@@ -1139,7 +1144,7 @@ async function discTitle(t,job){stopTrack();DTT=t;P=null;DVM='copy';DBR=+S.targe
  <div class="tnames"><button onclick="xsOpen()">Find subtitles online</button><span class="muted">Search OpenSubtitles, check the timing against the disc audio, then save next to the new MKV or add to this job.</span></div>
  <div id="xsBox" hidden><div class="xsrow"><input type="text" id="xsQ" placeholder="Title or IMDb number" aria-label="Title or IMDb number" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsY" placeholder="Year" aria-label="Year" inputmode="numeric" maxlength="4" onkeydown="if(event.key=='Enter')xsSearch()"><input type="text" id="xsL" placeholder="en" aria-label="Languages" title="Languages, comma separated, for example en or en,fr" onkeydown="if(event.key=='Enter')xsSearch()"><button onclick="xsSearch()">Search</button></div>
  <div id="xsMsg"></div><div id="xsRes"></div><div id="xsTask" hidden></div></div>
- <h3>Output</h3><input id="oname" value="${esc(name)}" aria-label="Output file name">
+ <h3>Output</h3><input id="oname" value="${esc(name)}" aria-label="Output file name" oninput="DNE=true">
  <div class="muted" style="margin:6px 0">Copies this ${DQ.kind=='bluray'?'playlist':'title'} into an MKV in the output folder below (next to the disc unless you choose another), with its chapters kept.</div>
  ${ofBox(job&&job.output?dirOf(job.output):dirOf(DQ.path),!!job)}
  <label class="muted" style="display:block;margin:4px 0"><input type="checkbox" id="ovw" ${job&&job.overwrite?'checked':''}> Replace an existing file with this name (only after the new file passes the check)</label>
@@ -1161,7 +1166,12 @@ function dvidDraw(){const b=$('dvid');if(!b||!P)return;const v=P.streams.find(s=
  <div id="dnotes" class="muted" style="margin-top:6px">${DNOTE}</div><div id="dwarn" class="warn" style="margin-top:6px"></div>`;dcalc();}
 let DNOTE='Measuring the bitrate of each track ...';
 function dcap(v){const b=v&&v.est&&v.bitrate?Math.floor(v.bitrate/1e6):40;return Math.max(1,Math.min(40,b));}
-function dcalc(){if(!P)return;const r=document.querySelector('input[name=dvm]:checked');if(r)DVM=r.value;const br=$('dbr');if(br)DBR=+br.value;
+let DNE=false;/*redline-fix102*/
+async function dnameRun(){if(!P||!DQ||DNE||(SET&&SET.on)||!$('oname'))return;const a=ids('datrk')[0],key='disc|'+DQ.path+'|'+DTT+'|'+DVM+'|'+(a==null?'':a);if(key==NKEY&&$('oname').value==NNAME)return;const tok=++NTOK;let r;
+ try{r=await api('name_job',{title:DQ.name,suffix:DTT==DQ.main?'':(DQ.kind=='bluray'?' - playlist ':' - title ')+DTT,streams:P.streams.map(nameSlim),video:DVM,audio:a==null?null:+a});}catch(e){return;}
+ if(tok!=NTOK||!P||!DQ||DNE||(SET&&SET.on)||!$('oname'))return;NKEY=key;NNAME=r.name+'.mkv';NFOLD=r.folder;const cl=!addDirty();$('oname').value=NNAME;if(cl)addSnap();}
+function dnameFetch(){clearTimeout(NTM);NTM=setTimeout(dnameRun,120);}
+function dcalc(){if(!P)return;dnameFetch();const r=document.querySelector('input[name=dvm]:checked');if(r)DVM=r.value;const br=$('dbr');if(br)DBR=+br.value;
  const enc=DVM=='encode',v=P.streams.find(s=>s.type=='video');if(br&&DBR>dcap(v)){DBR=dcap(v);br.value=DBR;}if($('dbrow'))$('dbrow').style.display=enc?'':'none';if($('dbrv'))$('dbrv').textContent=DBR;
  const lz=lvSize(),z=(enc||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lz:0;
  const cp=(v&&v.size)?estimate(P,'copy',0,ids('datrk'),ids('dstrk')):0,wn=$('dwarn');if(wn)wn.innerHTML=enc&&cp&&z-lz>=cp*0.9?'Re-encoding at this bitrate will not make the file much smaller than a copy. Lower the bitrate or keep the video as is.':'';
@@ -1193,7 +1203,7 @@ async function dsubPrev(i){const b=$('dsubv');if(!b||!DQ||!P)return;b.innerHTML=
   b.innerHTML='<div class="dsubs">'+r.samples.map(s=>'<figure><img alt="Subtitle text" src="'+s.img+'"><figcaption>Track '+i+' at '+clock(s.t)+'</figcaption></figure>').join('')+'</div>';}
  catch(e){if(DTT===t)b.innerHTML='<span class="warn">'+esc(e.message)+'</span>';}}
 function discTitles(){const o={},on=new Set([...ids('datrk'),...ids('dstrk')]);document.querySelectorAll('.dtitle').forEach(e=>{const v=e.value.trim();if(on.has(+e.dataset.i)&&v!==e.dataset.orig)o[e.dataset.i]=v;});return o;}/*redline-fix5*/
-async function addDisc(){if(!DQ||!P)return;if(SET&&SET.on&&!editing)return addSet();if(!ids('datrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
+async function addDisc(){if(!DQ||!P)return;if(SET&&SET.on&&!editing)return addSet();await dnameRun();if(!ids('datrk').length&&!await orgAsk('No audio tracks selected. Continue anyway?'))return;if(!await ovwOk())return;
  try{await api('add_disc',{path:DQ.path,title:DTT,audio:ids('datrk'),subs:ids('dstrk'),titles:discTitles(),ext_subs:xsJob(),level:lvGet(),video:DVM,bitrate:DBR,projected:(()=>{const v=P.streams.find(s=>s.type=='video');return (DVM=='encode'||(v&&v.size))?estimate(P,DVM,DBR,ids('datrk'),ids('dstrk'))+lvSize():0;})(),...ofGet(),outname:$('oname').value,overwrite:$('ovw').checked,replace:editing||''});
  const msg=(editing?'Saved changes to ':'Added to queue: ')+DQ.name+(DQ.kind=='bluray'?', playlist ':', title ')+DTT;const wasEdit=editing;editing=null;P=null;DQ=null;lastQueue='';if(wasEdit||LIBBACK||!$('stayOpen').checked)ovClose();
  $('detail').innerHTML='<span class="ok">'+esc(msg)+'</span><div class="muted">Pick another video file on the left.</div>';
@@ -1234,17 +1244,17 @@ function renderLib(){if(!LIB)return;
  if(DUPV&&!SHOWSK)rows=rows.filter(r=>!DSK.has(r.dg));if(DUPV)rows.sort((a,b)=>a.dg-b.dg||(b.f.size||0)-(a.f.size||0));else{const kf=LKEY[LSORT.k],d=LSORT.d;rows.sort((a,b)=>{const x=kf(a),y=kf(b);return (x<y?-d:x>y?d:0)||a.f.path.localeCompare(b.f.path);});}
  const tot=LROWS.reduce((t,r)=>t+r.f.size,0),worth=LROWS.filter(r=>r.kind=='encode'||r.kind=='remux'||r.kind=='kept');
  $('libsum').textContent=`${LROWS.length} files, ${(tot/1e12).toFixed(2)} TB in ${LIB.root}. Worth doing: ${worth.length} files, about ${(worth.reduce((t,r)=>t+r.saves,0)/1e12).toFixed(2)} TB to save.`;
- if(DUPV)$('libsum').textContent=DUPS.length+' groups, '+(DSK.size?DSK.size+' skipped, ':'')+LROWS.filter(r=>r.dg!=null).length+' files with the same title and about the same length. Nothing is changed unless you confirm it.';$('orgUndoBtn').style.display=DUPV&&LIB.orglast?'':'none';if(DUPV&&DSK.size)$('libsum').insertAdjacentHTML('beforeend',' <label class="chk"><input type="checkbox" '+(SHOWSK?'checked':'')+' onchange="SHOWSK=this.checked;renderLib()"> Show skipped</label>');
+ if(DUPV)$('libsum').textContent=DUPS.length+' groups, '+(DSK.size?DSK.size+' skipped, ':'')+LROWS.filter(r=>r.dg!=null).length+' files with the same title and about the same length. Nothing is changed unless you confirm it.';$('orgUndoBtn').style.display=DUPV&&LIB.orglast?'':'none';if(DUPV&&DUPS.length)$('libsum').insertAdjacentHTML('beforeend',' <button onclick="dupAll(true)">Expand all</button> <button onclick="dupAll(false)">Collapse all</button>');if(DUPV&&DSK.size)$('libsum').insertAdjacentHTML('beforeend',' <label class="chk"><input type="checkbox" '+(SHOWSK?'checked':'')+' onchange="SHOWSK=this.checked;renderLib()"> Show skipped</label>');
  if(!rows.length){$('libtable').className='muted';$('libtable').innerHTML=LROWS.length?'No files match':'No files yet. Press Scan library.';return;}
  $('libtable').className='';const lsc=$('libtable').scrollTop;
- const shown=rows.slice(0,300);window.LSHOWN=shown;
+ const shown=DUPV?dupShown(rows):rows.slice(0,300);window.LSHOWN=shown;
  $('libtable').innerHTML='<table><tr>'+LCOLS.map(([k,n])=>`<th class="srt" tabindex="0" role="button" aria-sort="${LSORT.k==k?(LSORT.d>0?'ascending':'descending'):'none'}" title="Sort by ${n.toLowerCase()}" onclick="libSort('${k}')" onkeydown="if(event.key=='Enter'||event.key==' '){event.preventDefault();libSort('${k}')}">${n}${LSORT.k==k?(LSORT.d>0?' &#9650;':' &#9660;'):''}</th>`).join('')+'<th></th></tr>'+shown.map((r,i)=>{
-  const f=r.f,rel=f.path.startsWith(LIB.root+'/')?f.path.slice(LIB.root.length+1):f.path;
+  if(r.hdr)return dupHead(r.hdr.dg,r.hdr.rs);const f=r.f,rel=f.path.startsWith(LIB.root+'/')?f.path.slice(LIB.root.length+1):f.path;
   const vid=r.v?[resLabel(r.v),codecLabel(r.v.codec),r.v.dv?'DV':r.v.transfer=='smpte2084'?'HDR10':''].filter(Boolean).join(' '):'';
   const badge=DUPV?dupBadge(r):r.kind=='kept'?'<span class="badge warn">'+keptLabel(r)+'</span>':r.kind=='error'?`<span class="badge bad" title="${esc(f.error||'')}">Could not read</span>`:`<span class="badge ${r.R.verdict[0]}">${esc(r.R.verdict[1])}</span>`+(r.dn?libDone(r):'');
   const act=DUPV&&!queued.has(f.path)?dupAct(r,i):queued.has(f.path)?'<span class="badge info">Queued</span>':r.kind=='kept'?`<div class="failact"><button onclick="cmpOpen(LSHOWN[${i}].k.id)">Compare</button>${ST&&ST.delete_enabled&&r.k.verified?`<button class="danger" onclick="libDel(${i})">Delete original</button>`:''}</div>`:r.kind=='error'?'':`<button onclick="openLib(${i})">Open</button>`;
   const op=LOPEN.has(f.path);
-  return `<tr${DUPV&&DSK.has(r.dg)?' style="opacity:.5"':''}><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div>${DUPV?`<div class="muted">Group ${r.dg+1} of ${DUPS.length}${DSK.has(r.dg)?' (skipped)':''}</div>`:''}</td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+(rows.length>300?`<div class="muted">Showing the top 300 of ${rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
+  return `<tr${DUPV?' class="dgm"':''}${DUPV&&DSK.has(r.dg)?' style="opacity:.5"':''}><td><button class="icon exp" title="${op?'Hide':'Show'} details" onclick="libExp(this,${i})">${op?'&#9652;':'&#9662;'}</button>${esc(fname(f.path))}<div class="muted">${esc(rel.slice(0,-fname(f.path).length))}</div></td><td>${esc(vid)}${r.v&&isWide(r.v)?'<div class="muted">Widescreen</div>':''}</td><td>${gb(f.size)}</td><td>${badge}</td><td>${r.saves?gb(r.saves):''}</td><td>${act}</td></tr>${op?libDetail(r):''}`;}).join('')+'</table>'+((DUPV?DGN:rows.length)>300?`<div class="muted">Showing the top 300 of ${DUPV?DGN+' groups':rows.length}. Use the filter to narrow it down.</div>`:'');$('libtable').scrollTop=lsc;}
 function libExp(b,i){const r=LSHOWN[i],p=r.f.path,tr=b.closest('tr'),nx=tr.nextElementSibling;
  if(LOPEN.has(p)){LOPEN.delete(p);if(nx&&nx.classList.contains('lx'))nx.remove();b.innerHTML='&#9662;';b.title='Show details';}
  else{LOPEN.add(p);tr.insertAdjacentHTML('afterend',libDetail(r));b.innerHTML='&#9652;';b.title='Hide details';}}
@@ -1296,6 +1306,16 @@ async function markDups(){DUPS=[];LROWS.forEach(r=>{delete r.dg;});
  const o=document.querySelector('#lf option[value=dups]');if(o)o.textContent='Duplicates ('+DUPS.length+(DUPS.length==1?' group)':' groups)');}
 const dupBadge=r=>'<span class="badge warn" title="Same title and about the same length as another file in this group">Duplicate</span>'+(r.dn?'<div class="muted">Made by Redline</div>':'')+(r.kind=='kept'?'<div class="muted">'+keptLabel(r)+'</div>':'');
 const dupAct=(r,i)=>`<button onclick="dupOpen(${r.dg})">Compare</button>`;
+let GOPEN=new Set(),DGN=0;/*redline-fix103*/
+const dupGKey=g=>g.map(r=>r.f.path).sort().join('\n');
+function dupTog(i){const g=DUPS[i];if(!g)return;const k=dupGKey(g);if(GOPEN.has(k))GOPEN.delete(k);else GOPEN.add(k);renderLib();const b=document.querySelector('tr.dgh[data-g="'+i+'"] button.exp');if(b)b.focus();}
+function dupAll(on){DUPS.forEach(g=>{const k=dupGKey(g);if(on)GOPEN.add(k);else GOPEN.delete(k);});renderLib();}
+function dupTitle(rs){const f=fname(rs[0].f.path).replace(/\.[^.]+$/,''),m=f.match(/^(.*?)[ ._(\[]+(s\d{1,2} ?e\d{1,3})\b/i);return m?m[1].replace(/[._]/g,' ').trim()+' '+m[2].toUpperCase().replace(' ',''):baseTitle(rs[0].f.path);}
+function dupHead(g,rs){const op=GOPEN.has(dupGKey(DUPS[g])),vs=rs.filter(r=>r.v).sort((a,b)=>(b.v.height||0)-(a.v.height||0)),rl=[...new Set(vs.map(r=>resLabel(r.v)))],res=rl.length>1?rl[0]+' to '+rl[rl.length-1]:(rl[0]||''),
+ sz=rs.reduce((t,r)=>t+(r.f.size||0),0),sv=rs.reduce((t,r)=>t+(r.saves||0),0),dn=rs.some(r=>r.dn),kp=rs.some(r=>r.kind=='kept');
+ return `<tr class="dgh" data-g="${g}"${DSK.has(g)?' style="opacity:.5"':''} onclick="if(!event.target.closest('button'))dupTog(${g})"><td><button class="icon exp" aria-expanded="${op}" title="${op?'Hide':'Show'} the files" onclick="dupTog(${g})">${op?'&#9652;':'&#9662;'}</button>${esc(dupTitle(rs))}<div class="muted">${rs.length} files &middot; Group ${g+1} of ${DUPS.length}${DSK.has(g)?' (skipped)':''}</div></td><td>${esc(res)}</td><td>${gb(sz)}</td><td><span class="badge warn" title="Same title and about the same length as another file in this group">Duplicate</span>${dn?'<div class="muted">Includes one made by Redline</div>':''}${kp?'<div class="muted">Includes a kept original</div>':''}</td><td>${sv?gb(sv):''}</td><td><button onclick="dupOpen(${g})">Compare</button></td></tr>`;}
+function dupShown(rows){const gs=[];let cur=null;rows.forEach(r=>{if(!cur||cur.dg!=r.dg){cur={dg:r.dg,rs:[]};gs.push(cur);}cur.rs.push(r);});DGN=gs.length;
+ const out=[];gs.slice(0,300).forEach(g=>{out.push({hdr:g});if(GOPEN.has(dupGKey(DUPS[g.dg])))g.rs.forEach(r=>out.push(r));});return out;}
 let DUPG=null;
 const DEDS=['Theatrical','Director\'s Cut','Extended','Unrated','Alternate Ending','Special Edition','Remastered','IMAX','Final Cut'];
 function dupOpen(g){DUPG=g;ORG=null;ovOpen('dup');dupDraw();}
@@ -1350,20 +1370,9 @@ function orgTitle(g){const cand=g.map(r=>fname(r.f.path).replace(/\.[^.]*$/,''))
   const t=raw.slice(0,y.index).replace(/[\s(\[-]+$/,'').replace(/\s+/g,' ').trim();if(t)return t+' ('+y[1]+')';}
  return '';}
 const orgVid=r=>r.P&&r.P.streams.find(s=>s.type=='video');
-const orgHdr=r=>{const v=orgVid(r);return !!(v&&(v.dv||v.transfer=='smpte2084'));};
 const orgCfg=()=>(LIB&&LIB.orgcfg)||{res:[],codecs:{},hdr:'',bitrate:0};/*redline-fix78*/
-const orgCodec=c=>orgCfg().codecs[(c||'').toLowerCase()]||(c||'').toUpperCase();
-function orgRes(r){const v=orgVid(r);if(!v)return '';const w=v.width||0,h=v.height||0,R=orgCfg().res;
- for(const [n,mw,mh] of R)if((mw>0&&w>=mw)||(mh>0&&h>=mh)||(!mw&&!mh))return n;
- return R.length?R[R.length-1][0]:'';}
-function orgLabels(g){let L=g.map(orgRes);const dup=a=>a.some((x,i)=>a.indexOf(x)!=i);
- if(dup(L)&&orgCfg().hdr)L=g.map((r,i)=>L[i]+(orgHdr(r)?' '+orgCfg().hdr:''));
- if(dup(L))L=g.map((r,i)=>{const v=orgVid(r);return L[i]+(v?' '+orgCodec(v.codec):'');});
- return L;}
 const orgSep=()=>orgCfg().sep==null?' ':orgCfg().sep;/*redline-fix88*/
-const audRank=a=>{/*redline-fix93*/const p=a.profile||'',c=a.codec||'';let k={truehd:90,flac:70,eac3:50,dts:45,ac3:40,aac:30,opus:28,mp3:15}[c]||(c.startsWith('pcm')?72:20);if(c=='dts'&&/MA/.test(p))k=80;if(c=='dts'&&/HRA/.test(p))k=60;if(/Atmos|DTS:X/i.test(p))k+=5;return k;};
-const orgBest=r=>{let b=null;((r.P&&r.P.streams)||[]).filter(s=>s.type=='audio'&&!isComm(s)).forEach(s=>{if(!b||audRank(s)>audRank(b)||(audRank(s)==audRank(b)&&(s.channels||0)>(b.channels||0)))b=s;});return b;};
-function orgParts(r){const v=orgVid(r),o=[];if(!v)return o;const rs=orgRes(r);if(rs)o.push({k:'res',t:rs});if(v.codec)o.push({k:'codec',t:orgCodec(v.codec)});if(orgHdr(r)&&orgCfg().hdr)o.push({k:'hdr',t:orgCfg().hdr});if(orgCfg().audio){const ab=orgBest(r);if(ab)o.push({k:'audio',t:audLabel(ab)});}return o;}
+function orgParts(r){/*redline-fix100*/return (r.f&&r.f.parts)||[];}
 function orgTag(i){const g=DUPS[DUPG]||[];return g[i]?orgParts(g[i]).filter(p=>!ORG.off[i].includes(p.k)).map(p=>p.k=='audio'?p.t.replace(/ /g,orgSep()):p.t).join(orgSep()):'';}
 function orgEdOf(r){const n=fname(r.f.path),em=n.match(/\{edition-([^}]*)\}/i);if(em)return em[1].trim();
  const raw=n.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').replace(/[._]+/g,' ').toLowerCase().replace(/[^a-z0-9]+/g,' '),m=raw.match(DEDWM);if(!m)return '';
@@ -1591,12 +1600,12 @@ function setDraw(){const b=$('setBox'),ob=$('ofbox');if(ob)ob.style.display=(SET
  let h=`<div style="border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px 10px;margin:8px 0"><label style="display:block"><input type="checkbox" id="setOn" ${SET.on?'checked':''} onchange="setTog(this.checked)"> This disc is one part of a set (several discs, one film)</label>`;
  if(SET.auto&&me)h+=`<div class="muted" style="margin-top:4px">Set found: this is part ${me.num} of ${SET.parts.length}.</div>`;
  if(SET.on){
-  h+=`<div class="muted" style="margin:6px 0">Plex joins the parts when they sit in one folder named like the movie and each file ends with a word and a number, for example <b>Movie (2001) - disk1.mkv</b>. Every disc gets the same video setting and the same audio and subtitle choices (tracks are matched by language, format and channels). Subtitle files you add from the online search only go into this disc.</div>
+  h+=`<div class="muted" style="margin:6px 0">Media servers join the parts when they sit in one folder named like the movie and each file ends with a word and a number, for example <b>Movie (2001) - disk1.mkv</b>. Every disc gets the same video setting and the same audio and subtitle choices (tracks are matched by language, format and channels). Subtitle files you add from the online search only go into this disc.</div>
   <div class="grid"><div><div class="k">Movie name</div><input type="text" id="setNm" value="${esc(SET.name)}" oninput="setEdit('name',this.value)" aria-label="Movie name" style="width:100%"></div>
   <div><div class="k">Word</div><select id="setWd" onchange="setEdit('word',this.value)" aria-label="Word before the part number">${SETW.map(w=>`<option value="${w}" ${w==SET.word?'selected':''}>${w}</option>`).join('')}</select></div></div>
   <div class="k" style="margin-top:6px">Folder for all the parts (made if it does not exist)</div><input type="text" id="setDr" value="${esc(SET.dir)}" oninput="setEdit('dir',this.value)" aria-label="Folder for the set" style="width:100%">
   <table style="margin-top:8px"><tr><th></th><th>Part</th><th>Disc</th></tr>${SET.parts.map((x,i)=>`<tr><td><input type="checkbox" ${x.on?'checked':''} ${DQ&&x.path==DQ.path?'disabled':''} onchange="SET.parts[${i}].on=this.checked;setDraw()" aria-label="Include ${esc(x.name)}"></td><td><input type="number" min="1" max="99" value="${x.num}" style="width:4.5em" oninput="SET.parts[${i}].num=+this.value||0;setName()" aria-label="Part number"></td><td>${esc(x.name)}${DQ&&x.path==DQ.path?' <span class="muted">(this disc)</span>':''}</td></tr>`).join('')}</table>
-  <div class="ctl" style="margin-top:6px"><button onclick="setMore()">${SET.open?'Hide the disc list':'Add other discs ...'}</button><span class="muted">${n} of ${SET.parts.length} ticked. Plex stacks up to 8 parts.</span></div>${SET.open?'<div id="setList"></div>':''}`;}
+  <div class="ctl" style="margin-top:6px"><button onclick="setMore()">${SET.open?'Hide the disc list':'Add other discs ...'}</button><span class="muted">${n} of ${SET.parts.length} ticked. A set can have up to 8 parts.</span></div>${SET.open?'<div id="setList"></div>':''}`;}
  b.innerHTML=h+'</div>';
  if(SET.on&&SET.open)setList();
  setName();}
@@ -1742,19 +1751,20 @@ function ofSug(t){/*redline-fix66*/let s=(t||'').replace(/\{[^}]*\}/g,' ').trim(
  const m=all[all.length-1],y=m[1];let r=(s.slice(0,m.index)+' '+s.slice(m.index+4)).replace(/\(\s*\)|\[\s*\]|\{\s*\}/g,' ')
   .replace(/\s*[-–]\s*(?:[-–]\s*)+/g,' - ').replace(/\s+/g,' ').replace(/^[\s\-–]+|[\s\-–]+$/g,'').trim();
  return r?r+' ('+y+')':s;}
+function ofSugN(t){/*redline-fix101*/const k=s=>String(s||'').replace(/\.mkv$/i,'').trim();return NFOLD&&k(t)==k(NNAME)?NFOLD:ofSug(t);}
 function ofTok(t){return (String(t||'').toLowerCase().replace(/\b(?:19|20)\d\d\b/g,' ').match(/[a-z0-9]+/g)||[]);}
 function ofLike(a,b){const A=ofTok(a),B=new Set(ofTok(b));return A.length>0&&A.filter(x=>B.has(x)).length>=A.length*0.6;}
 function ofBase(){const cur=($('ofdir').value.trim()||OFD).replace(/\/+$/,''),n=$('ofnew'),up=dirOf(cur),root=String((S&&S.media_root)||'').replace(/\/+$/,'');
  if(n&&n.checked&&cur==String(OFD).replace(/\/+$/,'')&&ofLike(cur.split('/').pop(),$('oname').value)&&up.length>root.length&&up.startsWith(root))return up;
  return cur;}
 function ofPrev(){const e=$('ofprev'),on=$('oname'),nn=$('ofnewn'),n=$('ofnew');if(!e||!on)return;
- const base=on.value.trim().replace(/\.mkv$/i,''),sug=ofSug(base);if(nn)nn.placeholder=sug?'Suggested: '+sug:'same as the file name';
+ const base=on.value.trim().replace(/\.mkv$/i,''),sug=ofSugN(base);if(nn)nn.placeholder=sug?'Suggested: '+sug:'same as the file name';
  if(!n||!n.checked){e.textContent='';return;}
  const dir=ofBase(),f=nn.value.trim()||sug;
  e.textContent='Will be saved as: '+dir+'/'+f+'/'+base+'.mkv';}
 setInterval(ofPrev,600);
 function ofGet(){const o={outdir:$('ofdir')?$('ofdir').value.trim():''};const n=$('ofnew');
- if(n&&n.checked){o.newfolder=($('ofnewn').value.trim()||ofSug($('oname').value));o.outdir=ofBase();}
+ if(n&&n.checked){o.newfolder=($('ofnewn').value.trim()||ofSugN($('oname').value));o.outdir=ofBase();}
  try{if(o.outdir&&o.outdir!=OFD)localStorage.setItem('rl_lastdir',o.outdir);}catch(e){}
  return o;}
 async function discExp(b,i){const d=DISCS.discs[i],tr=b.closest('tr'),nx=tr.nextElementSibling;
@@ -1777,7 +1787,7 @@ function scanUI(sc){if(!sc)return;
  const lb=$('libBtn'),lc=$('libCnt');/*redline-fix46*/
  if(lb&&lc){lb.classList.toggle('scn',!!sc.running);lc.hidden=!sc.running;lc.textContent=sc.running?(sc.phase=='listing'?sc.listed:sc.done).toLocaleString():'';lb.title=sc.running?(sc.phase=='listing'?'Scanning the library: finding video files, '+sc.listed.toLocaleString()+' so far':'Scanning the library: '+sc.done.toLocaleString()+' of '+sc.total.toLocaleString()+' files'):'';}
  wasScanning=sc.running;}
-async function scanToggle(){if(!(ST&&ST.scan&&ST.scan.running))SKIPS.clear();try{await api(ST&&ST.scan&&ST.scan.running?'scan_stop':'scan',{});}catch(e){alert(e.message)}tick();}
+async function scanToggle(){if(!(ST&&ST.scan&&ST.scan.running)){SKIPS.clear();GOPEN.clear();}try{await api(ST&&ST.scan&&ST.scan.running?'scan_stop':'scan',{});}catch(e){alert(e.message)}tick();}
 
 // ---------- settings ----------
 const FIELDS=[
