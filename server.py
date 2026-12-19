@@ -143,7 +143,8 @@ def library():
     with LIB_LOCK:
         cache = read_json(LIBRARY, {})
     ex = skip_list(s)  # redline-fix45
-    files = [dict(v, path=p) for p, v in sorted(cache.items(), key=lambda x: x[0].lower()) if p.startswith(prefix) and not skipped(p, ex)]
+    ocfg = org_cfg()  # redline-fix100
+    files = [dict(v, path=p, parts=name_parts(v.get('streams') or [], ocfg)) for p, v in sorted(cache.items(), key=lambda x: x[0].lower()) if p.startswith(prefix) and not skipped(p, ex)]
     kept = {}
     for e in history():
         if e.get('result') == 'ok' and not e.get('original_deleted') and not e.get('out_deleted') and e.get('in') in cache:
@@ -169,7 +170,7 @@ def library():
         if e.get('result') == 'ok' and o and o in cache and not e.get('out_deleted') and o != e.get('in'):
             j = read_json(os.path.join(QUEUE, 'done', str(e.get('id')) + '.json'), None) or {}
             done[o] = {'id': e.get('id'), 'finished': e.get('finished'), 'by': j.get('by')}
-    return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, []), 'orglast': org_last(), 'orgcfg': org_cfg(), 'orgpref': (read_json(ORGPREF, {}) or {}).get(root.rstrip('/'), [])}  # redline-fix78, fix91
+    return {'root': root, 'files': files, 'kept': kept, 'done': done, 'dupkeep': read_json(DUPKEEP, []), 'orglast': org_last(), 'orgcfg': ocfg, 'orgpref': (read_json(ORGPREF, {}) or {}).get(root.rstrip('/'), [])}  # redline-fix78, fix91
 
 def notify_test(r):
     import datetime
@@ -285,9 +286,21 @@ def gpu_sample():
                 out[(kv.get('drm-pdev', ''), cid)] = eng
     return out
 
+GPU_NOTED = {}
+def gpu_note(msg, every=600):
+    # redline-fix98: one line in the service log (journalctl -u redline.service); the same kind of line at most every 10 minutes
+    k, t = msg[:24], time.time()
+    if t - GPU_NOTED.get(k, 0) < every:
+        return
+    GPU_NOTED[k] = t
+    import sys
+    sys.stderr.write('redline: ' + msg + '\n')
+    sys.stderr.flush()
+
 def machine_watch():
     prev = None
     gprev, gt = {}, None
+    gmiss, gseen = 0, 0  # redline-fix98
     while True:
         try:
             s = cpu_sample()
@@ -312,8 +325,24 @@ def machine_watch():
                             load[name] = load.get(name, 0.0) + max(0, ns - old[0]) / ((now - gt) * 1e9 * cap) * 100
             MACHINE['gpu'] = {k: round(min(100.0, v), 1) for k, v in load.items()}
             gprev, gt = g, now
-        except Exception:
+            gseen = len(g)  # redline-fix98
+        except Exception as e:
             MACHINE['gpu'] = {}
+            gseen = -1
+            gpu_note('GPU load read failed: %s: %s' % (type(e).__name__, e))  # redline-fix98
+        try:  # redline-fix98: a job is encoding but no GPU load shows up
+            cur = read_json(CURRENT, None) or {}
+            gl = MACHINE.get('gpu') or {}
+            if cur.get('phase') == 'encoding' and not cur.get('paused') and not any(v >= 1 for v in gl.values()):
+                gmiss += 1
+                if gmiss == 3:
+                    gpu_note('no GPU load of 1 percent or more for %d s while a job is encoding (clients with GPU counters: %d, readings: %s)' % (gmiss * 5, gseen, gl), 0)
+            else:
+                if gmiss >= 3 and any(v >= 1 for v in gl.values()):
+                    gpu_note('GPU load reading is back after %d s' % (gmiss * 5), 0)
+                gmiss = 0
+        except Exception:
+            pass
         time.sleep(5)
 
 def joblog():
@@ -1397,6 +1426,100 @@ def org_cfg():
             codecs[k.strip().lower()] = v.strip()
     sep = {'space': ' ', 'dot': '.', 'dash': '-', 'underscore': '_'}.get(s['org_sep'], ' ')  # redline-fix88
     return {'res': res, 'codecs': codecs, 'hdr': s['org_hdr_name'], 'bitrate': s['org_bitrate_pct'], 'sep': sep, 'audio': bool(s['org_audio'])}
+
+# redline-fix100: the version text for a file name (resolution, codec, HDR, best audio), one builder for every place that names a file
+NAME_CH = {1: '1.0', 2: '2.0', 6: '5.1', 7: '6.1', 8: '7.1'}
+NAME_AUD = {'truehd': 'TrueHD', 'dts': 'DTS', 'eac3': 'DDP', 'ac3': 'DD', 'aac': 'AAC', 'flac': 'FLAC', 'opus': 'Opus', 'mp3': 'MP3'}
+NAME_RANK = {'truehd': 90, 'flac': 70, 'eac3': 50, 'dts': 45, 'ac3': 40, 'aac': 30, 'opus': 28, 'mp3': 15}
+
+def name_aud_label(a):
+    c, p = a.get('codec') or '', a.get('profile') or ''
+    t = NAME_AUD.get(c) or c.upper()
+    if c == 'dts' and re.search('MA', p):
+        t = 'DTS-HD MA'
+    if c == 'dts' and re.search('HRA', p):
+        t = 'DTS-HD HRA'
+    if re.search('Atmos', p, re.I):
+        t += ' Atmos'
+    if re.search('DTS:X', p, re.I):
+        t += ' DTS:X'
+    if c.startswith('pcm'):
+        t = 'PCM'
+    n = a.get('channels') or 0
+    return (t + ' ' + (NAME_CH.get(n) or ('%dch' % n if n else ''))).strip()
+
+def name_aud_rank(a):
+    c, p = a.get('codec') or '', a.get('profile') or ''
+    k = NAME_RANK.get(c) or (72 if c.startswith('pcm') else 20)
+    if c == 'dts' and re.search('MA', p):
+        k = 80
+    if c == 'dts' and re.search('HRA', p):
+        k = 60
+    if re.search('Atmos|DTS:X', p, re.I):
+        k += 5
+    return k
+
+def name_best_audio(streams):
+    b = None
+    for s in streams:
+        if s.get('type') != 'audio' or re.search('comment', s.get('title') or '', re.I):
+            continue
+        if b is None or name_aud_rank(s) > name_aud_rank(b) or (name_aud_rank(s) == name_aud_rank(b) and (s.get('channels') or 0) > (b.get('channels') or 0)):
+            b = s
+    return b
+
+def name_parts(streams, cfg=None, vcodec=None, audio=None):
+    # vcodec: the codec the output will have (for an encode job), audio: the audio track the name should show; both default to what the file has
+    cfg = cfg or org_cfg()
+    v = next((s for s in streams if s.get('type') == 'video'), None)
+    out = []
+    if not v:
+        return out
+    w, h = v.get('width') or 0, v.get('height') or 0
+    rs = ''
+    for n, mw, mh in cfg['res']:
+        if (mw > 0 and w >= mw) or (mh > 0 and h >= mh) or (not mw and not mh):
+            rs = n
+            break
+    else:
+        rs = cfg['res'][-1][0] if cfg['res'] else ''
+    if rs:
+        out.append({'k': 'res', 't': rs})
+    codec = vcodec or v.get('codec')
+    if codec:
+        out.append({'k': 'codec', 't': cfg['codecs'].get(codec.lower()) or codec.upper()})
+    if (v.get('dv') or v.get('transfer') == 'smpte2084') and cfg['hdr']:
+        out.append({'k': 'hdr', 't': cfg['hdr']})
+    if cfg['audio']:
+        ab = audio if audio is not None else name_best_audio(streams)  # redline-fix101
+        if ab:
+            out.append({'k': 'audio', 't': name_aud_label(ab)})
+    return out
+
+# redline-fix101: the name and the folder suggested for a new job
+def job_vcodec():
+    return 'hevc'  # the codec an encode job writes
+
+def name_tag(parts, sep):
+    return sep.join((p['t'].replace(' ', sep) if p['k'] == 'audio' else p['t']) for p in parts)
+
+def name_job(r):
+    s = load_settings()
+    cfg = org_cfg()
+    title = org_clean(r.get('title'), 150)
+    if not title:
+        raise ValueError('no title')
+    streams = r.get('streams')
+    if not isinstance(streams, list) or len(streams) > 200:
+        raise ValueError('bad track list')
+    streams = [x for x in streams if isinstance(x, dict)]
+    ai = r.get('audio')
+    audio = False  # no audio track picked: no audio in the name
+    if isinstance(ai, int) and not isinstance(ai, bool):
+        audio = next((x for x in streams if x.get('type') == 'audio' and x.get('index') == ai), False)
+    parts = name_parts(streams, cfg, vcodec=job_vcodec() if r.get('video') == 'encode' else None, audio=audio)
+    name = org_render(org_template(s), {'name': title, 'label': name_tag(parts, cfg['sep']), 'edition': '', 'edition_text': ''})
+    return {'name': org_clean(name + str(r.get('suffix') or '')[:40], 190), 'folder': title}  # redline-fix102
 
 def org_plan(r):
     s = load_settings()
@@ -3669,7 +3792,7 @@ def disc_add_set(r):  # redline-fix59: add every disc of a set with the same set
         raise ValueError('bad movie name')
     raw = st.get('parts')
     if not isinstance(raw, list) or not 2 <= len(raw) <= 8:
-        raise ValueError('pick 2 to 8 discs for a set (Plex stacks at most 8 parts)')
+        raise ValueError('pick 2 to 8 discs for a set')  # redline-fix99
     items = []
     for x in raw:
         try:
@@ -4353,6 +4476,7 @@ class H(BaseHTTPRequestHandler):
                 '/dup_cmp_open': lambda: dup_cmp_open(r.get('a', ''), r.get('b', '')),
                 '/lib_rename': lambda: lib_rename(r.get('path', ''), r.get('edition', '')),
                 '/org_plan': lambda: org_preview(r),  # redline-fix75
+                '/name_job': lambda: name_job(r),  # redline-fix101
                 '/org_apply': lambda: org_start('apply', r),
                 '/org_dirs': lambda: org_dirs(r),  # redline-fix76
                 '/org_same': lambda: org_same(r),  # redline-fix80
